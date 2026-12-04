@@ -28,7 +28,7 @@ def test_parse_solitaire():
     spec = recipe.parse(SOLITAIRE)
     assert spec.size == "US7" and spec.width == 2.3 and spec.metal == "gold18k"
     assert spec.price_per_g == 95000
-    assert spec.stone == Stone(6.5, "diamond", "prong", 6)
+    assert spec.stones == [Stone(6.5, "diamond", "prong", 6)]
     assert spec.engravings[0].text == "D + M" and spec.engravings[0].side == "inside"
 
 
@@ -58,7 +58,7 @@ def test_duplicate_command():
 
 @pytest.mark.parametrize("path", EXAMPLES, ids=os.path.basename)
 def test_examples_parse_and_roundtrip(path):
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8-sig") as fh:
         spec = recipe.parse(fh.read())
     assert recipe.parse(recipe.to_text(spec)) == spec
 
@@ -74,7 +74,7 @@ B = RingSpec(width=4.0, thickness=1.6, profile="rounded", metal="silver925",
 
 def test_union_keeps_both():
     u = merge.union(A, B)
-    assert u.stone == A.stone and [p.kind for p in u.patterns] == ["hammered"]
+    assert u.stones == A.stones and [p.kind for p in u.patterns] == ["hammered"]
     validate(u)
 
 

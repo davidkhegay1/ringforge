@@ -3,9 +3,12 @@
 Example (examples/solitaire.ring):
 
     # 1 ct solitaire
-    ring size=US7 width=2.3 thickness=1.7 profile=flat
-    metal gold18k price=95000
+    ring size=14호 width=2.3 thickness=1.7 profile=flat
+    metal gold18k
     stone size=6.5 material=diamond setting=prong prongs=6
+    stone size=2 material=diamond setting=flush angle=35
+    stone size=2 material=diamond setting=flush angle=-35
+    hole radius=0.6 angle=180
     pattern hammered dents=120 depth=0.15
     engrave "D + M" side=inside depth=0.3
 
@@ -16,8 +19,10 @@ Grammar (one command per line; # starts a comment):
 
     command   positional          keys
     ring      -                   size width thickness profile
-    metal     metal name          price
-    stone     -                   size material setting prongs count
+    metal     metal name          price (won per gram)  cast (after | in_place)
+    stone     -                   size material setting prongs count angle offset
+                                  (one line per stone)
+    hole      -                   radius angle offset   (one line per hole)
     pattern   grooves|hammered|   the pattern's settings (count, depth, ...)
               voronoi
     morph     -                   -          (blend the two patterns around the ring)
@@ -32,7 +37,7 @@ How it is processed
 """
 import re
 
-from .ring import PATTERN_DEFAULTS, Engraving, Pattern, RingError, RingSpec, Stone, validate
+from .ring import PATTERN_DEFAULTS, Engraving, Hole, Pattern, RingError, RingSpec, Stone, validate
 
 _TOKEN = re.compile(r'''
     \s*(?:
@@ -79,8 +84,10 @@ def _strip_comment(line):
 _INT_KEYS = {"prongs", "count", "dents", "cells", "seed"}
 _KEYS = {
     "ring": {"size": str, "width": float, "thickness": float, "profile": str},
-    "metal": {"price": float},
-    "stone": {"size": float, "material": str, "setting": str, "prongs": int, "count": int},
+    "metal": {"price": float, "cast": str},
+    "stone": {"size": float, "material": str, "setting": str, "prongs": int, "count": int,
+              "angle": float, "offset": float},
+    "hole": {"radius": float, "angle": float, "offset": float},
     "engrave": {"side": str, "depth": float},
     "pierced": {"count": int, "radius": float},
     "morph": {},
@@ -105,6 +112,7 @@ def parse(text, check=True):
     spec = RingSpec()
     problems = []
     seen = set()
+    text = text.lstrip("\ufeff")                     # byte-order mark from Windows Notepad
     for n, raw in enumerate(text.splitlines(), start=1):
         try:
             tokens = tokenize(raw)
@@ -120,9 +128,9 @@ def parse(text, check=True):
         command = command.lower()
         if command not in _KEYS and command != "pattern":
             problems.append(f"line {n}: unknown command {command!r} "
-                            f"(use ring, metal, stone, pattern, morph, engrave, pierced)")
+                            f"(use ring, metal, stone, hole, pattern, morph, engrave, pierced)")
             continue
-        if command in ("ring", "metal", "stone", "morph", "pierced") and command in seen:
+        if command in ("ring", "metal", "morph", "pierced") and command in seen:
             problems.append(f"line {n}: '{command}' appears twice")
             continue
         seen.add(command)
@@ -158,8 +166,14 @@ def parse(text, check=True):
             elif command == "metal":
                 spec.metal = positional[0]
                 spec.price_per_g = values.get("price", 0.0)
+                cast = values.get("cast", "after")
+                if cast not in ("after", "in_place"):
+                    raise ValueError(f"cast must be after or in_place, got {cast!r}")
+                spec.cast_in_place = cast == "in_place"
             elif command == "stone":
-                spec.stone = Stone(**values)
+                spec.stones.append(Stone(**values))
+            elif command == "hole":
+                spec.holes.append(Hole(**values))
             elif command == "morph":
                 spec.morph = True
             elif command == "engrave":
@@ -180,20 +194,26 @@ def parse(text, check=True):
 
 
 def _num(x):
-    return f"{x:g}" if isinstance(x, float) else str(x)
+    return f"{x:.10g}" if isinstance(x, float) else str(x)
 
 
 def to_text(spec, title=None):
     """Write a RingSpec as a recipe. parse(to_text(spec)) gives back the same spec."""
     lines = [f"# {title}"] if title else []
-    lines.append(f"ring size={spec.size} width={_num(spec.width)} "
+    lines.append(f"ring size={str(spec.size).replace(' ', '')} width={_num(spec.width)} "
                  f"thickness={_num(spec.thickness)} profile={spec.profile}")
-    lines.append(f"metal {spec.metal}" + (f" price={_num(spec.price_per_g)}" if spec.price_per_g else ""))
-    s = spec.stone
-    if s is not None:
+    lines.append(f"metal {spec.metal}" + (f" price={_num(spec.price_per_g)}" if spec.price_per_g else "")
+                 + (" cast=in_place" if spec.cast_in_place else ""))
+    for s in spec.stones:
         extra = f" prongs={s.prongs}" if s.setting == "prong" else (
             f" count={s.count}" if s.setting == "channel" else "")
-        lines.append(f"stone size={_num(s.size)} material={s.material} setting={s.setting}{extra}")
+        place = (f" angle={_num(float(s.angle))}" if s.angle else "") + (
+            f" offset={_num(float(s.offset))}" if s.offset else "")
+        lines.append(f"stone size={_num(float(s.size))} material={s.material} "
+                     f"setting={s.setting}{extra}{place}")
+    for h in spec.holes:
+        lines.append(f"hole radius={_num(float(h.radius))} angle={_num(float(h.angle))}"
+                     + (f" offset={_num(float(h.offset))}" if h.offset else ""))
     for p in spec.patterns:
         params = " ".join(f"{k}={_num(v)}" for k, v in p.params.items())
         lines.append(f"pattern {p.kind}" + (f" {params}" if params else ""))

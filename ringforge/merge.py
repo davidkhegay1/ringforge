@@ -2,7 +2,7 @@
 
 Every design is a RingSpec, so merging works on descriptions, not on triangles:
 
-    union(A, B)   A's band and stone, plus every pattern of both designs
+    union(A, B)   A's band and stones (B's if A has none), plus every pattern of both
     morph(A, B)   A's first pattern on top of the ring turning into B's at the bottom
     breed(A, B)   6 children: every number ("gene") lands somewhere between the parents,
                   then mutates by about +/-15 %; every choice (metal, profile, setting,
@@ -21,7 +21,7 @@ import copy
 
 import numpy as np
 
-from .ring import MIN_WALL, PATTERN_DEFAULTS, Pattern, RingError, RingSpec, Stone, validate
+from .ring import MIN_WALL, PATTERN_DEFAULTS, Pattern, RingError, RingSpec, validate
 
 _INT_PARAMS = {"count", "dents", "cells", "seed", "prongs"}
 
@@ -30,8 +30,10 @@ def union(a, b):
     child = copy.deepcopy(a)
     child.patterns = copy.deepcopy(a.patterns) + copy.deepcopy(b.patterns)
     child.morph = False
-    if child.stone is None and b.stone is not None:
-        child.stone = copy.deepcopy(b.stone)
+    if not child.stones:
+        child.stones = copy.deepcopy(b.stones)
+    if not child.holes:
+        child.holes = copy.deepcopy(b.holes)
     child.engravings = copy.deepcopy(a.engravings) or copy.deepcopy(b.engravings)
     return repair(child)
 
@@ -65,17 +67,20 @@ def breed(a, b, n=6, seed=None, mutate=0.15):
         c.profile = str(rng.choice([a.profile, b.profile]))
         c.metal = str(rng.choice([a.metal, b.metal]))
         c.price_per_g = a.price_per_g if c.metal == a.metal else b.price_per_g
-        # stone: blend when both have one; otherwise 50 % chance to inherit
-        if a.stone and b.stone:
-            src = a.stone if rng.random() < 0.5 else b.stone
-            c.stone = Stone(size=_blend(a.stone.size, b.stone.size, rng, mutate),
-                            material=str(rng.choice([a.stone.material, b.stone.material])),
-                            setting=src.setting, prongs=int(rng.choice([a.stone.prongs, b.stone.prongs])),
-                            count=int(round(_blend(a.stone.count, b.stone.count, rng, mutate))))
-        elif a.stone or b.stone:
+        # stones: take one parent's arrangement; when both have stones, the main
+        # stone's size and material blend; otherwise 50 % chance to inherit
+        if a.stones and b.stones:
+            src = a.stones if rng.random() < 0.5 else b.stones
+            c.stones = copy.deepcopy(src)
+            main = c.stones[0]
+            main.size = _blend(a.stones[0].size, b.stones[0].size, rng, mutate)
+            main.material = str(rng.choice([a.stones[0].material, b.stones[0].material]))
+        elif a.stones or b.stones:
             if rng.random() < 0.5:
-                c.stone = copy.deepcopy(a.stone or b.stone)
-                c.stone.size *= rng.normal(1.0, mutate)
+                c.stones = copy.deepcopy(a.stones or b.stones)
+                c.stones[0].size *= rng.normal(1.0, mutate)
+        c.holes = copy.deepcopy(a.holes if rng.random() < 0.5 else b.holes)
+        c.cast_in_place = a.cast_in_place
         # patterns: each parent pattern is inherited with probability 0.6; same kinds blend
         kinds = {}
         for p in a.patterns + b.patterns:
@@ -106,12 +111,11 @@ def repair(spec):
     s = spec
     s.width = round(float(np.clip(s.width, 1.6, 10.0)), 2)
     s.thickness = round(float(np.clip(s.thickness, 1.2, 3.0)), 2)
-    st = s.stone
-    if st is not None:
-        if st.setting == "channel":
+    for st in s.stones:
+        if st.setting in ("channel", "flush"):
             st.size = round(float(np.clip(st.size, 1.2, 3.0)), 2)
             st.count = int(np.clip(st.count, 1, 15))
-            s.width = max(s.width, round(st.size + 0.9, 2))
+            s.width = max(s.width, round(st.size + 0.9 + 2 * abs(st.offset), 2))
             s.thickness = max(s.thickness, round(0.61 * st.size + 0.45, 2))
         elif st.setting == "bezel":
             st.size = round(float(np.clip(st.size, 2.5, 9.0)), 2)
@@ -128,8 +132,10 @@ def repair(spec):
     for e in s.engravings:
         e.depth = round(float(np.clip(e.depth, 0.08, min(0.6, room))), 3)
     if s.pierced:
-        s.pierced_radius = round(float(np.clip(s.pierced_radius, 0.25, s.width / 2 - 0.45)), 2)
-        if s.pierced_radius < 0.25:
-            s.pierced = 0
+        top = s.width / 2 - 0.45
+        if top < 0.25:
+            s.pierced = 0                     # band too narrow for holes
+        else:
+            s.pierced_radius = round(float(np.clip(s.pierced_radius, 0.25, top)), 2)
     validate(s)
     return s

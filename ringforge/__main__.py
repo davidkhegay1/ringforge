@@ -9,19 +9,18 @@ import os
 import sys
 
 from . import merge, recipe, render
+from . import checks, pricing
 from .ring import METAL_COLORS, RingError, build
 
 
 def report(stats):
     lines = [
-        f"inner diameter  {stats['inner_diameter_mm']:.2f} mm  (US {stats['us_size']:.2f}, "
-        f"KR {stats['kr_size']:.1f}, JP {stats['jp_size']:.1f})",
+        f"ring size       {stats['kr_size']:.1f}호 (inner diameter {stats['inner_diameter_mm']:.2f} mm)",
         f"metal           {stats['metal']}: {stats['metal_volume_mm3']:.1f} mm^3 = "
         f"{stats['metal_weight_g']:.2f} g" + (f", cost {stats['cost']:,.0f}" if stats["cost"] else ""),
     ]
     if stats["stones"]:
-        lines.append(f"stones          {stats['stones']} x {stats['stone_carat_each']:.3f} ct = "
-                     f"{stats['stone_carat_total']:.2f} ct")
+        lines.append(f"stones          {stats['stones']} stone(s), {stats['stone_carat_total']:.2f} ct")
     lines.append(f"mesh            {stats['triangles']:,} triangles, "
                  f"watertight: {'yes' if stats['watertight'] else 'NO'}, {stats['seconds']:.1f} s")
     return "\n".join(lines)
@@ -40,7 +39,7 @@ def main(argv=None):
 
     specs = []
     for path in args.recipes:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, encoding="utf-8-sig") as fh:
             try:
                 specs.append((os.path.splitext(os.path.basename(path))[0], recipe.parse(fh.read())))
             except recipe.RecipeError as e:
@@ -60,12 +59,22 @@ def main(argv=None):
             print(f"{name}: {e}", file=sys.stderr)
             return 1
         prefix = os.path.join(args.out, name)
+        if not (result.stats["watertight"] and result.stats["metal_volume_mm3"] > 0):
+            print(f"{name}: the mesh is not closed; no STL written (please report this)",
+                  file=sys.stderr)
+            return 1
         result.save_stl(prefix)
         result.save_glb(prefix + ".glb")
         render.render(result.metal, result.stones, METAL_COLORS[spec.metal][:3]).save(prefix + ".png")
         with open(prefix + ".ring", "w", encoding="utf-8") as fh:
             fh.write(recipe.to_text(spec, title=name))
-        print(f"== {name}\n{report(result.stats)}\n   -> {prefix}_metal.stl, .glb, .png, .ring")
+        est = pricing.estimate(result)
+        print(f"== {name}\n{report(result.stats)}\n"
+              f"price           about {est['low']:,.0f} - {est['high']:,.0f} won\n"
+              f"check           {checks.summary(result.issues)}")
+        for issue in result.issues:
+            print(f"   [{issue.level}] {issue.title}: {issue.fix}")
+        print(f"   -> {prefix}_metal.stl, .glb, .png, .ring")
     return 0
 
 
