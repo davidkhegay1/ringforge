@@ -276,11 +276,22 @@ def diameter_from_kr(n):
     return 13.0 + (n - 1) / 3
 
 
+D_MIN, D_MAX = diameter_from_kr(1), diameter_from_kr(30)     # 13.00 and 22.67 mm
+
+
 def result(diameter, spread=SPREAD_MM, method="photo"):
-    """Size advice for a measured inner diameter: the nearest 호 and a likely range."""
+    """Size advice for a measured inner diameter: the nearest 호 and a likely range.
+
+    Korean sizes run from 1호 (13.00 mm) to 30호 (22.67 mm); anything outside is
+    reported as a measuring mistake instead of being clamped.
+    """
+    if not D_MIN - 0.17 <= diameter <= D_MAX + 0.17:
+        what = {"photo": "finger width", "thread": "thread length / π"}[method]
+        raise ValueError(f"The {what} came out {diameter:.1f} mm, but ring sizes 1-30호 are "
+                         f"{D_MIN:.1f}-{D_MAX:.1f} mm. Please measure again.")
     kr = kr_from_diameter(diameter)
     lo = int(np.floor(kr_from_diameter(diameter - spread) + 0.5))
-    hi = int(np.floor(kr_from_diameter(diameter + spread) + 0.5))
+    hi = min(int(np.floor(kr_from_diameter(diameter + spread) + 0.5)), 30)
     best = int(np.floor(kr + 0.5))
     return {"method": method, "diameter_mm": float(diameter), "kr_exact": float(kr),
             "kr": max(best, 1), "kr_low": max(lo, 1), "kr_high": max(hi, 1),
@@ -309,8 +320,9 @@ def from_photo(card_corners_px, finger_edges_px, gray=None):
     a, b = apply(H, edges)
     width = float(np.linalg.norm(a - b))
     if not 10 <= width <= 26:
-        raise ValueError(f"The finger came out {width:.1f} mm wide; fingers are 13-24 mm. "
-                         "Check that you clicked the card's corners and the finger's edges.")
+        raise ValueError(f"The finger came out {width:.1f} mm wide, but ring sizes 1-30호 are "
+                         "13.0-22.7 mm. Check that you clicked the card's corners and the "
+                         "finger's edges.")
     r = result(width)
     r["edges_px"] = edges.tolist()
     r["corners_px"] = np.asarray(corners).tolist()
@@ -322,7 +334,7 @@ def from_photo(card_corners_px, finger_edges_px, gray=None):
 def from_thread(length_mm):
     """Size from the length of a thread wrapped once around the finger."""
     if not 35 <= length_mm <= 85:
-        raise ValueError("a thread around a finger is usually 45-75 mm long")
+        raise ValueError("A thread around a finger is usually 41-71 mm long (1-30호).")
     return result(length_mm / np.pi, spread=0.2, method="thread")
 
 
