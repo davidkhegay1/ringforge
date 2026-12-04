@@ -212,9 +212,9 @@ def _surface_maps(spec, Ri, Ro, keep_out, has_stone):
     for e in spec.engravings:
         if e.side == "outside":
             centre = np.pi if has_stone else 0.0
-            outer.append(patterns.text(e.text, e.depth, centre, Ro, spec.width))
+            outer.append(patterns.text(e.text, e.depth, centre, Ro, spec.width, outside=True))
         else:
-            inner.append(patterns.text(e.text, e.depth, 0.0, Ri, spec.width))
+            inner.append(patterns.text(e.text, e.depth, 0.0, Ri, spec.width, outside=False))
 
     def combine(ms, exclude):
         if not ms:

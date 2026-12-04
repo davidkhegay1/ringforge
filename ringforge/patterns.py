@@ -116,11 +116,16 @@ def text_mask(text, length_mm, width_mm, px_per_mm=40):
     return mask, size / (H * 0.6)
 
 
-def text(message, depth=0.3, centre=np.pi, R=10.0, width=2.0, arc_fraction=0.45):
+def text(message, depth=0.3, centre=np.pi, R=10.0, width=2.0, arc_fraction=0.45,
+         outside=True):
     """Height map of engraved text, centred at angle `centre` (pi = bottom of the ring).
 
     The text may use up to `arc_fraction` of the circumference.
     Example: R = 10.36 mm -> 0.45 * 2 * pi * 10.36 = 29.3 mm of room.
+
+    Outside text is read from outside the ring, inside text from the ring's centre: the
+    two viewers look in opposite directions, so one of them must run the text the other
+    way round, or it would come out mirrored.
     """
     if not message:
         raise ValueError("engraving text is empty")
@@ -129,7 +134,7 @@ def text(message, depth=0.3, centre=np.pi, R=10.0, width=2.0, arc_fraction=0.45)
     nu, nv = mask.shape
 
     def h(theta, x, R_):
-        s = wrap(theta - centre) * R_                          # arc length from the centre
+        s = wrap(theta - centre) * R_ * (-1 if outside else 1)   # arc length from the centre
         u = np.round((s + length / 2) / length * (nu - 1)).astype(int)
         v = np.round((x + width / 2) / width * (nv - 1)).astype(int)
         ok = (u >= 0) & (u < nu) & (v >= 0) & (v < nv)
