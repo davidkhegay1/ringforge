@@ -7,6 +7,7 @@ Tabs
     Editor          the main tool: size, band, metal; click the band map to add stones and
                     holes, drag sliders to move them; every change rebuilds the 3D model,
                     re-checks whether it can be made and re-estimates the price
+    Finger size     measure the finger from a photo with a bank card, or from a thread
     Recipe          write or load a .ring recipe
     Merge & evolve  two designs -> union, morph, or 6 bred children to pick from
     How it works    the engine, explained
@@ -19,7 +20,10 @@ import sys
 import tempfile
 from collections import deque
 
-from ringforge import bandmap, checks, merge, pricing, recipe, render
+import numpy as np
+from PIL import Image, ImageDraw, ImageOps
+
+from ringforge import bandmap, checks, finger, merge, pricing, recipe, render
 from ringforge.gems import STONES
 from ringforge.recipe import RecipeError
 from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
@@ -189,6 +193,58 @@ def bad_elements(spec, issues):
 
 
 # ---------------------------------------------------------------------------
+# Finger size tab logic
+# ---------------------------------------------------------------------------
+
+FINGER_STEPS = ["Click the **1st corner** of the bank card.", "Click the **2nd corner** of the card.",
+                "Click the **3rd corner** of the card.", "Click the **4th corner** of the card.",
+                "Now click the **left edge of the finger**, where the ring will sit.",
+                "Click the **right edge of the finger**, straight across from the first point."]
+
+
+def load_photo(img, max_side=1600):
+    """Turn the photo upright (phone EXIF) and shrink it so clicks and drawing stay fast."""
+    img = ImageOps.exif_transpose(img).convert("RGB")
+    k = max_side / max(img.size)
+    if k < 1:
+        img = img.resize((round(img.width * k), round(img.height * k)), Image.LANCZOS)
+    return img
+
+
+def draw_clicks(img, pts, snapped=None, corners=None):
+    """The photo with the clicked card corners (blue) and finger edges (red)."""
+    out = img.copy()
+    d = ImageDraw.Draw(out)
+    r = max(5, round(max(out.size) / 160))
+    card, edge = (corners or pts[:4]), (snapped or pts[4:6])
+    if len(card) == 4:
+        try:
+            quad = [tuple(p) for p in finger.order_corners(card)]
+            d.polygon(quad, outline=(40, 110, 230), width=max(2, r // 2))
+        except ValueError:
+            pass
+    for i, (x, y) in enumerate(card):
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(40, 110, 230), outline="white", width=2)
+    for x, y in edge:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(220, 40, 40), outline="white", width=2)
+    if len(edge) == 2:
+        d.line([tuple(edge[0]), tuple(edge[1])], fill=(220, 40, 40), width=max(2, r // 2))
+    return out
+
+
+def finger_status(pts, img=None):
+    """(instructions, result markdown, result dict or None) for the clicks so far."""
+    if len(pts) < 6:
+        return f"**Step {len(pts) + 1} of 6.** " + FINGER_STEPS[len(pts)], "", None
+    try:
+        gray = np.asarray(img.convert("L"), float) if img is not None else None
+        r = finger.from_photo(pts[:4], pts[4:6], gray)
+    except ValueError as e:
+        return "Something looks wrong. **Undo** the last clicks or **start over**.", f"❌ {e}", None
+    return "Done. You can undo a click to adjust it.", finger.markdown(r), r
+
+
+# ---------------------------------------------------------------------------
 # The interface
 # ---------------------------------------------------------------------------
 
@@ -259,7 +315,8 @@ def build_ui():
                 with gr.Row():
                     with gr.Column(scale=5):
                         with gr.Row():
-                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size, label="Ring size (호)")
+                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size,
+                                               label="Ring size (호) · unsure? see Finger size")
                             metal = gr.Dropdown(METAL_CHOICES, value=DEFAULT.metal, label="Metal")
                             profile = gr.Radio(["flat", "rounded"], value="flat", label="Band shape")
                         with gr.Row():
@@ -345,6 +402,77 @@ def build_ui():
                     return refresh(spec2, sel2, weak_, price_)
                 sel_delete.click(on_delete, [spec_state, sel_state, weak, price], outs)
                 ui.load(refresh, [spec_state, sel_state, weak, price], outs)
+
+            with gr.Tab("Finger size", id="finger"):
+                photo_state = gr.State(None)
+                pts_state = gr.State([])
+                size_state = gr.State(None)
+                gr.Markdown("### Measure your finger with a photo\n"
+                            "Put your hand flat on a table with an ordinary **bank card** next to "
+                            "the finger (any card of 85.6 × 54 mm: bank, transport or ID card). "
+                            "Take the photo **from straight above**, 30 cm or more away. Then click "
+                            "the card's 4 corners and the 2 edges of the finger. *The photo stays "
+                            "on this computer and is not saved.*")
+                with gr.Row():
+                    with gr.Column(scale=4):
+                        upload = gr.Image(sources=["upload", "webcam"], type="pil",
+                                          label="Your photo", height=260)
+                        with gr.Row():
+                            undo = gr.Button("↶ Undo last click")
+                            restart = gr.Button("Start over")
+                        gr.Markdown("### …or use a thread\nWrap a thread or a paper strip once "
+                                    "around the finger, mark where it meets, and measure it with "
+                                    "a ruler.")
+                        with gr.Row():
+                            thread = gr.Number(None, label="Thread length (mm)")
+                            thread_go = gr.Button("Get size")
+                    with gr.Column(scale=6):
+                        step_md = gr.Markdown("Upload or take a photo to start.")
+                        canvas = gr.Image(type="pil", interactive=False, label="Click on this photo")
+                        size_md = gr.Markdown()
+                        use_size = gr.Button("Use this size in the editor", variant="primary",
+                                             visible=False)
+
+                def finger_out(img, pts, extra=None):
+                    step, res_md, r = finger_status(pts, img)
+                    snapped = r["edges_px"] if r else None
+                    corners = r["corners_px"] if r else None
+                    pic = draw_clicks(img, pts, snapped, corners) if img is not None else None
+                    found = r["kr"] if r else None
+                    return [img, pts, found, step, pic, extra or res_md,
+                            gr.update(visible=found is not None,
+                                      value=f"Use {found}호 in the editor" if found else "")]
+
+                f_outs = [photo_state, pts_state, size_state, step_md, canvas, size_md, use_size]
+
+                def on_upload(img):
+                    if img is None:
+                        return [None, [], None, "Upload or take a photo to start.", None, "",
+                                gr.update(visible=False)]
+                    return finger_out(load_photo(img), [])
+                upload.change(on_upload, upload, f_outs)
+
+                def on_photo_click(img, pts, evt: gr.SelectData):
+                    if img is None or len(pts) >= 6:
+                        return finger_out(img, pts)
+                    return finger_out(img, pts + [[float(evt.index[0]), float(evt.index[1])]])
+                canvas.select(on_photo_click, [photo_state, pts_state], f_outs)
+                undo.click(lambda img, pts: finger_out(img, pts[:-1]), [photo_state, pts_state],
+                           f_outs)
+                restart.click(lambda img: finger_out(img, []), photo_state, f_outs)
+
+                def on_thread(length):
+                    try:
+                        r = finger.from_thread(float(length or 0))
+                    except ValueError as e:
+                        return None, f"❌ {e}", gr.update(visible=False)
+                    return r["kr"], finger.markdown(r), gr.update(visible=True,
+                                                                  value=f"Use {r['kr']}호 in the editor")
+                thread_go.click(on_thread, thread, [size_state, size_md, use_size])
+                thread.submit(on_thread, thread, [size_state, size_md, use_size])
+
+                use_size.click(lambda n: (gr.Tabs(selected="editor"), f"{n}호"), size_state,
+                               [tabs, size]).then(ring_changed, ring_inputs, outs)
 
             def open_in_editor(text_, weak_, price_):
                 try:
