@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+scikit-image>=0.22   # tests only: independent marching-cubes reference
+trimesh>=4           # tests only: independent watertight / volume check

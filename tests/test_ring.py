@@ -1,0 +1,145 @@
+"""Tests for gems, sizes, settings and the ring builder."""
+import math
+
+import numpy as np
+import pytest
+
+from ringforge.gems import Gem
+from ringforge.ring import Engraving, Pattern, RingError, RingSpec, Stone, build, validate
+from ringforge.sizes import describe_size, metal_weight, parse_size
+
+STEP = 0.15          # coarse grid keeps the tests fast
+
+
+# --- gems -----------------------------------------------------------------
+
+def test_one_carat_stone():
+    g = Gem(6.5)
+    rule = 6.5 ** 2 * (g.top - g.bottom) * 0.0061       # jewellers' rule of thumb: 1.02 ct
+    assert g.carat() == pytest.approx(1.04, abs=0.01)
+    assert abs(g.carat() - rule) / rule < 0.05
+
+
+def test_gem_is_convex_and_sdf_sign():
+    g = Gem(5.0)
+    assert (g.sdf(g.V) <= 1e-9).all()                   # every vertex is inside or on it
+    assert g.sdf(np.array([0.0, 0.0, 0.0])) < 0          # centre inside
+    assert g.sdf(np.array([0.0, 0.0, 10.0])) > 0         # far above: outside
+    assert g.volume > 0
+
+
+def test_gem_size_limits():
+    with pytest.raises(ValueError):
+        Gem(0.5)
+
+
+# --- sizes ----------------------------------------------------------------
+
+@pytest.mark.parametrize("text, d", [
+    ("US7", 17.3196), ("us 7.5", 17.7260), ("JP14", 17.3333), ("KR14", 57 / math.pi),
+    ("14호", 57 / math.pi), ("17.3mm", 17.3), ("c54", 54 / math.pi)])
+def test_parse_size(text, d):
+    assert parse_size(text) == pytest.approx(d, abs=1e-3)
+
+
+@pytest.mark.parametrize("text", ["US", "XL", "US40", "5mm", ""])
+def test_bad_sizes(text):
+    with pytest.raises(ValueError):
+        parse_size(text)
+
+
+def test_describe_size_roundtrip():
+    s = describe_size(parse_size("US7"))
+    assert s["us"] == pytest.approx(7)
+    assert s["circumference_mm"] == pytest.approx(math.pi * 17.3196, abs=1e-3)
+
+
+def test_metal_weight():
+    assert metal_weight(248.4, "gold18k") == pytest.approx(0.2484 * 15.58)
+    with pytest.raises(ValueError):
+        metal_weight(1.0, "unobtainium")
+
+
+# --- validation -----------------------------------------------------------
+
+def test_validation_lists_every_problem():
+    spec = RingSpec(thickness=1.2, metal="tin",
+                    patterns=[Pattern("grooves", {"depth": 0.9})])
+    with pytest.raises(RingError) as err:
+        validate(spec)
+    text = str(err.value)
+    assert "tin" in text and "grooves" in text and len(err.value.problems) == 2
+
+
+def test_channel_needs_wide_enough_band():
+    spec = RingSpec(width=2.3, thickness=2.0, stone=Stone(2.0, setting="channel"))
+    with pytest.raises(RingError, match="at least stone"):
+        validate(spec)
+
+
+def test_unknown_pattern_setting():
+    with pytest.raises(RingError, match="unknown setting"):
+        validate(RingSpec(patterns=[Pattern("grooves", {"cuont": 3})]))
+
+
+# --- building ---------------------------------------------------------------
+
+def check(result):
+    st = result.stats
+    assert st["watertight"]
+    assert st["metal_volume_mm3"] > 0
+    assert st["metal_weight_g"] == pytest.approx(metal_weight(st["metal_volume_mm3"], st["metal"]))
+    return st
+
+
+def test_plain_band_volume():
+    st = check(build(RingSpec(), step=0.07))
+    exact = 2 * math.pi * (8.6598 + 0.85) * (1.7 * 2.3 - (4 - math.pi) * 0.25 ** 2)
+    assert st["metal_volume_mm3"] == pytest.approx(exact, rel=0.002)
+
+
+@pytest.mark.parametrize("stone", [Stone(6.5, setting="prong", prongs=6),
+                                   Stone(5.0, setting="prong", prongs=4),
+                                   Stone(5.0, setting="bezel"),
+                                   Stone(2.0, setting="channel", count=7)])
+def test_settings_build_watertight(stone):
+    w, t = (3.2, 2.0) if stone.setting == "channel" else (2.6, 1.7)
+    result = build(RingSpec(width=w, thickness=t, stone=stone), step=STEP)
+    st = check(result)
+    n = stone.count if stone.setting == "channel" else 1
+    assert st["stones"] == n and len(result.stones) == n
+    assert st["stone_carat_total"] == pytest.approx(n * Gem(stone.size).carat(), rel=1e-6)
+
+
+def test_seat_removes_metal_where_the_stone_is():
+    result = build(RingSpec(stone=Stone(6.5, setting="prong")), step=STEP)
+    V, _ = result.metal
+    gem = Gem(6.5)
+    gem_V, _ = result.stones[0]
+    origin = gem_V[0] - gem.V[0]          # stone points straight up: local = world - origin
+    assert np.allclose(gem_V - origin, gem.V)
+    # no metal vertex lies inside the stone (the seat is the stone grown by 0.04 mm)
+    assert (gem.sdf(V - origin) > -0.02).all()
+    # but the prongs do touch it: some metal is within 0.1 mm of the stone's surface
+    assert (np.abs(gem.sdf(V - origin)) < 0.1).any()
+
+
+def test_patterns_and_engraving_remove_metal():
+    plain = build(RingSpec(width=4.0, thickness=1.5), step=0.1).stats["metal_volume_mm3"]
+    for spec in [RingSpec(width=4.0, thickness=1.5, patterns=[Pattern("grooves")]),
+                 RingSpec(width=4.0, thickness=1.5, patterns=[Pattern("hammered", {"dents": 60})]),
+                 RingSpec(width=4.0, thickness=1.5, engravings=[Engraving("RING", "inside")]),
+                 RingSpec(width=4.0, thickness=1.5, pierced=6)]:
+        st = check(build(spec, step=0.1))
+        assert st["metal_volume_mm3"] < plain
+
+
+def test_grooves_volume_matches_formula():
+    """24 grooves, 0.4 deep, 0.5 wide (arc) across a 4 mm band remove about
+    24 * 0.5 * 0.4 * 4 = 19.2 mm^3 (slightly less: the slot is narrower deeper in)."""
+    plain = build(RingSpec(width=4.0, thickness=1.5, profile="flat"), step=0.05)
+    grooved = build(RingSpec(width=4.0, thickness=1.5, patterns=[Pattern("grooves")]), step=0.05)
+    removed = plain.stats["metal_volume_mm3"] - grooved.stats["metal_volume_mm3"]
+    Ro = parse_size("US7") / 2 + 1.5
+    exact = 24 * 0.4 * 4.0 * (0.5 / Ro) * (Ro - 0.2)    # wedge-shaped slots
+    assert removed == pytest.approx(exact, rel=0.15)
