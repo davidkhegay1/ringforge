@@ -2,3 +2,4 @@ numpy>=1.26
 scipy>=1.11
 Pillow>=10.1
 gradio>=5.0          # web interface (app.py); the engine and CLI work without it
+anthropic>=0.40     # optional: only used when you give an API key (reference analysis, AI mix)

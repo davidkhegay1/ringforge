@@ -9,7 +9,8 @@ Tabs
                     re-checks whether it can be made and re-estimates the price
     Finger size     measure the finger from a photo with a bank card, or from a thread
     Recipe          write or load a .ring recipe
-    Merge & evolve  two designs -> union, morph, or 6 bred children to pick from
+    Mix designs     reference photos -> recipes (built-in analysis, or Claude with your own
+                    API key); then union, morph, 6 bred children, or an AI mix
     How it works    the engine, explained
 """
 import copy
@@ -23,13 +24,14 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from ringforge import bandmap, checks, finger, merge, pricing, recipe, render
+from ringforge import bandmap, checks, finger, merge, pricing, recipe, reference, render
 from ringforge.gems import STONES
 from ringforge.recipe import RecipeError
 from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
                             RingSpec, Stone, build)
 from ringforge.sizes import METALS
 
+os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")   # no usage data sent to Gradio
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLES = {os.path.splitext(os.path.basename(p))[0]: p
             for p in sorted(glob.glob(os.path.join(HERE, "examples", "*.ring")))}
@@ -242,6 +244,68 @@ def finger_status(pts, img=None):
     except ValueError as e:
         return "Something looks wrong. **Undo** the last clicks or **start over**.", f"❌ {e}", None
     return "Done. You can undo a click to adjust it.", finger.markdown(r), r
+
+
+# ---------------------------------------------------------------------------
+# Mix designs tab logic
+# ---------------------------------------------------------------------------
+
+def key_status(typed):
+    key, source = reference.find_key(typed)
+    if not key:
+        return ("**Mode: built-in analysis (free).** Paste an Anthropic API key to let Claude read "
+                "the photos and mix designs.")
+    return f"**Mode: Claude** (key from {source}; used only for your requests, never saved)."
+
+
+def thumbnails(kids):
+    pics = []
+    for i, k in enumerate(kids):
+        r = build(k, step=0.16, inspect=False)
+        img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256)
+        label = f"#{i + 1} · {k.width:g}×{k.thickness:g} mm · {METALS[k.metal]['name']}"
+        if k.stones:
+            label += f" · {k.stones[0].size:g} mm {k.stones[0].setting}"
+        pics.append((img, label))
+    return pics
+
+
+def analyse_photos(img_a, img_b, typed_key, text_a, text_b, client=None):
+    """Both reference photos -> (recipe A, recipe B, notes markdown)."""
+    key, _ = reference.find_key(typed_key)
+    out, notes = [text_a, text_b], []
+    for i, (name, img) in enumerate((("A", img_a), ("B", img_b))):
+        if img is None:
+            continue
+        spec, seen, mode = reference.analyse(img, key=key, client=client)
+        out[i] = recipe.to_text(spec, title=f"from reference photo {name} ({mode})")
+        notes.append(f"#### Photo {name} ({'Claude' if mode == 'claude' else 'built-in'})\n"
+                     + "\n".join(f"- {n}" if not n.startswith(("-", "*", "⚠")) else "\n" + n
+                                  for n in seen))
+    if not notes:
+        notes = ["Upload at least one photo."]
+    return out[0], out[1], "\n\n".join(notes)
+
+
+def ai_mix(text_a, text_b, instruction, typed_key, client=None):
+    """(gallery, message, recipe texts) for the AI mixing assistant."""
+    key, _ = reference.find_key(typed_key)
+    if client is None and key:
+        client = reference.make_client(key)
+    if client is None:
+        return [], ("❌ The AI mix needs an Anthropic API key (paste it above or put it in `.env`). "
+                    "Without a key, use Union, Morph or Breed."), []
+    try:
+        a, b = recipe.parse(text_a), recipe.parse(text_b)
+        spec, why, attempts = reference.mix_with_claude(client, text_a, text_b, instruction)
+    except (RingError, RecipeError, ValueError) as e:
+        return [], problems_markdown(e), []
+    except Exception as e:             # network, invalid key, rate limit
+        return [], f"❌ Claude could not be reached ({type(e).__name__}). Check the key.", []
+    rows = "\n".join(f"| {src} | `{line}` |" for src, line in reference.changes(spec, a, b))
+    msg = (f"**AI mix** (accepted on try {attempts}):\n\n{why}\n\n| from | recipe line |\n"
+           f"|---|---|\n{rows}")
+    return thumbnails([spec]), msg, [recipe.to_text(spec, title="AI mix")]
 
 
 # ---------------------------------------------------------------------------
@@ -513,8 +577,25 @@ def build_ui():
                 go2.click(from_recipe, [text_in, q2], [verdict2, view2, issues2, stats2, files2])
                 to_editor.click(open_in_editor, [text_in, weak, price], [tabs] + outs)
 
-            with gr.Tab("Merge & evolve", id="merge"):
+            with gr.Tab("Mix designs", id="merge"):
                 child_texts = gr.State([])
+                gr.Markdown("### 1 · Reference photos (optional)\nUpload photos of two rings you "
+                            "like (for example from Pinterest). RingForge turns each into a recipe. "
+                            "*Photos are not saved.*")
+                with gr.Row():
+                    ref_a = gr.Image(type="pil", label="Reference A", height=220)
+                    ref_b = gr.Image(type="pil", label="Reference B", height=220)
+                with gr.Row():
+                    api_key = gr.Textbox("", type="password", scale=4,
+                                         label="Anthropic API key (optional; kept only in this "
+                                               "browser tab, never saved)",
+                                         placeholder="sk-ant-…  (or put ANTHROPIC_API_KEY in .env)")
+                    forget = gr.Button("🗑 Forget key", scale=1)
+                mode_md = gr.Markdown(key_status(""))
+                analyse_btn = gr.Button("Analyse the photos", variant="primary")
+                seen_md = gr.Markdown()
+                gr.Markdown("### 2 · Parents\nFilled in from the photos, or pick an example, or "
+                            "edit the recipes by hand.")
                 with gr.Row():
                     with gr.Column():
                         a_pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Parent A")
@@ -522,12 +603,19 @@ def build_ui():
                     with gr.Column():
                         b_pick = gr.Dropdown(list(EXAMPLES), value="hammered", label="Parent B")
                         b_text = gr.Code(read_example("hammered"), language=None, lines=7)
-                a_pick.change(read_example, a_pick, a_text)
-                b_pick.change(read_example, b_pick, b_text)
+                a_pick.input(read_example, a_pick, a_text)
+                b_pick.input(read_example, b_pick, b_text)
+                gr.Markdown("### 3 · Mix")
                 with gr.Row():
                     b_union = gr.Button("Union: A's ring + all patterns")
                     b_morph = gr.Button("Morph: A's pattern into B's")
                     b_breed = gr.Button("Breed 6 children", variant="primary")
+                with gr.Row():
+                    instruction = gr.Textbox("", scale=4, label="AI mix (needs a key): what should "
+                                             "the new ring take from each?",
+                                             placeholder="e.g. the stone of A on the hammered band "
+                                                         "of B, in rose-looking gold")
+                    b_ai = gr.Button("✨ AI mix", scale=1)
                 msg = gr.Markdown()
                 gallery = gr.Gallery(label="Results", columns=6, height=300, allow_preview=False)
                 chosen = gr.Code(label="Chosen design", language=None, lines=7)
@@ -535,6 +623,11 @@ def build_ui():
                     use_a = gr.Button("Use as parent A")
                     use_b = gr.Button("Use as parent B")
                     chosen_to_editor = gr.Button("Open in the editor", variant="primary")
+
+                api_key.change(key_status, api_key, mode_md)
+                forget.click(lambda: ("", key_status("")), None, [api_key, mode_md])
+                analyse_btn.click(analyse_photos, [ref_a, ref_b, api_key, a_text, b_text],
+                                  [a_text, b_text, seen_md])
 
                 def do_merge(mode, a_t, b_t):
                     try:
@@ -547,21 +640,16 @@ def build_ui():
                             kids = merge.breed(a, b, n=6)
                     except (RingError, RecipeError, ValueError) as e:
                         return [], problems_markdown(e), []
-                    pics = []
-                    for i, k in enumerate(kids):
-                        r = build(k, step=0.16, inspect=False)
-                        img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256)
-                        label = f"#{i + 1} · {k.width:g}×{k.thickness:g} mm · {METALS[k.metal]['name']}"
-                        if k.stones:
-                            label += f" · {k.stones[0].size:g} mm {k.stones[0].setting}"
-                        pics.append((img, label))
                     texts = [recipe.to_text(k, title=f"child {i + 1}") for i, k in enumerate(kids)]
-                    return pics, (f"**{len(kids)} design(s).** Click one to see its recipe, then use "
-                                  "it as a parent or open it in the editor."), texts
+                    return thumbnails(kids), (f"**{len(kids)} design(s).** Click one to see its "
+                                              "recipe, then use it as a parent or open it in the "
+                                              "editor."), texts
 
                 for button, mode in ((b_union, "union"), (b_morph, "morph"), (b_breed, "breed")):
                     button.click(lambda a, b, m=mode: do_merge(m, a, b), [a_text, b_text],
                                  [gallery, msg, child_texts])
+                b_ai.click(ai_mix, [a_text, b_text, instruction, api_key],
+                           [gallery, msg, child_texts])
 
                 def select(texts, evt: gr.SelectData):
                     return texts[evt.index] if texts else ""
