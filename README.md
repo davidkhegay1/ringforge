@@ -1,8 +1,10 @@
 # 💍 RingForge
 
-**A ring design studio with its own 3D geometry engine.**
-Design a ring, see it in 3D, get its weight, cost and carat, and download a watertight STL
-file that a 3D printer or a casting workshop can use.
+**Design a ring that can really be made.**
+Measure your finger, design the ring in a 3D editor, and RingForge checks every change in
+plain words ("this stone is too close to that hole", "platinum can't be cast with the
+stones in it"), estimates the price in won, and exports watertight STL files for a 3D
+printer or a casting workshop.
 
 [![tests](https://github.com/davidkhegay1/ringforge/actions/workflows/tests.yml/badge.svg)](https://github.com/davidkhegay1/ringforge/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -16,44 +18,62 @@ file that a 3D printer or a casting workshop can use.
 ## Why
 
 Custom rings (engagement rings, couple rings, name rings) are popular gifts, but designing
-one normally needs professional jewelry CAD software. General 3D tools don't know about
-jewelry either: they happily export a ring with a 0.3 mm wall that cracks, or a stone seat
-the stone cannot sit in. RingForge is a small, focused alternative: it only makes rings,
-and every ring it makes can actually be manufactured.
+one normally needs professional jewelry CAD software and someone who knows metal. General
+3D tools don't know about jewelry: they happily export a ring with a 0.3 mm wall that
+cracks, a stone seat the stone cannot sit in, or a soft opal cast at 1000 °C. RingForge is
+made for ordinary people: it only makes rings, it explains every problem in plain words,
+and every ring it lets you download can actually be manufactured.
 
-The interesting part for computer science is that **all the geometry is written from
+For computer science, the interesting part is that **all the geometry is written from
 scratch in this repository**: signed distance fields, a marching-tetrahedra mesher,
-near-surface sampling, exact gemstone polyhedra with automatic seat cutting, volume and
-watertightness checks, an STL and a glTF writer, a small recipe language with a parser,
-a genetic algorithm for breeding designs, and a software renderer for thumbnails.
-No CAD library is used.
+near-surface sampling, exact gemstone polyhedra with automatic seat cutting, a
+cross-section strength check, volume and watertightness checks, STL and glTF writers, a
+homography solver for measuring fingers in photos, image statistics for reading reference
+photos, a small recipe language with a parser, and a genetic algorithm for breeding
+designs. No CAD library is used.
 
 ## Features
 
+**Main features**
+
 | | |
 |---|---|
-| **Gemstones** | Round brilliant stones (exact polyhedra) in **prong** (4 or 6 prongs, sized from the stone), **bezel** and **channel** settings. Seats are cut automatically with the stone's own shape. Carat estimate: a 6.5 mm diamond = 1.04 ct |
-| **Real ring sizes** | US, Korean 호, Japanese and mm sizes: `US7`, `14호`, `JP14`, `17.3mm`, `c54` |
-| **Weight and cost** | Metal volume → grams of 925 silver, 14k / 18k gold or platinum, and the price at your price per gram |
-| **Surface patterns** | Grooves, hammered texture, Voronoi cells, engraved text (Korean too), pierced holes, and a **morph** that turns one pattern into another around the ring |
+| **3D ring editor** | The band is shown "unrolled" as a flat strip: click it to add a stone in **prongs**, a **bezel** or **flush**, or a **hole**; click a stone to move it (around the ring and across the band), resize it, change the stone type or the prongs, or delete it. Every change rebuilds the 3D model in about 2 s |
+| **Can it be made?** | After every change: ✅ / ❌ with plain-language problems and how to fix them. Stones or holes too close, a weak spot in the band (less than 65 % of the metal left at some angle), cast-in-place with platinum (1800 °C) or with heat-sensitive stones (emerald, opal, topaz…), soft stones in daily-wear rings, big stones in soft silver, heads on the palm side, bands too thin for the metal, parts not connected. Problem stones are circled in red on the map; the band can be coloured by strength in 3D |
+| **Finger size** | Photo of the hand next to any **bank card** (85.60 × 53.98 mm): click 4 corners and the 2 finger edges → Korean size (호) with a likely range. Works on tilted photos (homography), and the clicks snap to the real edges with sub-pixel accuracy. Or wrap a thread: length / π = diameter |
+| **Approximate price** | A range in won: metal at the Dec 1, 2026 Korean market price (editable), casting loss, stones per carat, setting labour per stone, finishing, engraving, holes |
+| **Reference photos and mixing** | Upload two ring photos (e.g. from Pinterest). **Free built-in analysis** (metal colour, main stone, texture) or, with your own Anthropic API key, **Claude** reads them. Then mix: union, morph, breed 6 children, or **✨ AI mix** ("the stone of A on the hammered band of B"). Every AI answer must pass the same recipe parser and rules; failed answers are sent back with the errors (up to 3 tries) |
+
+**Engine and tools**
+
+| | |
+|---|---|
+| **Gemstones** | Round brilliant stones (exact polyhedra), any number, anywhere on the band. 10 materials (natural and lab diamond, moissanite, sapphire, ruby, CZ, topaz, emerald, amethyst, opal) with density, hardness and heat tolerance. Carat estimate: a 6.5 mm diamond = 1.04 ct |
+| **Ring sizes** | Korean 호 everywhere in the app (`13호`); the recipe language also accepts `US7`, `JP14`, `17.3mm`, `c54` |
+| **Surface** | Grooves, hammered texture, Voronoi cells, engraved text (Korean too), pierced holes, and a **morph** that turns one pattern into another around the ring |
 | **Recipe language** | A whole design in a few lines of text (`.ring` files): easy to share, edit and keep in Git. Every mistake is reported with its line number |
-| **Merge and evolve** | Combine two designs, or **breed** 6 children of two parents, pick your favorite and breed again (interactive evolution) |
-| **Manufacturability rules** | At least 0.8 mm of metal under every cut, channel walls of 0.4 mm, stone sizes that fit their setting. Broken rules come with a clear message |
-| **Exports** | Watertight binary STL for the metal and, separately, the stones; GLB for 3D viewers; PNG thumbnail |
-| **Web app and command line** | A browser UI with a live 3D preview, and `python -m ringforge` for scripts |
+| **Exports** | Watertight binary STL for the metal and, separately, the stones; GLB for 3D viewers; the `.ring` recipe |
+| **Web app and command line** | A browser UI (5 tabs) and `python -m ringforge` for scripts |
 
 ![RingForge rotating](docs/turntable.gif)
 
 ## Screenshots
 
-**Design tab:** sliders and menus, 3D preview, weight / cost / carat, downloads.
+**Editor:** a 1.5 mm stone was added at 60° and a hole at 64°. RingForge answers at once:
+*"Stone 2 and hole 1 are too close: 0.8 mm apart, need 1.8 mm → move one of them at
+least 0.9 mm further away"*, circles them in red, and updates the price.
 
-![Design tab](docs/app_design.png)
+![Editor tab](docs/app_editor.png)
 
-**Merge & evolve tab:** two parent recipes → 6 bred children, drawn by RingForge's own
-thumbnail renderer. Click one, use it as a new parent, breed again.
+**Finger size:** 4 clicks on the card, 2 on the finger. The clicks are snapped to the
+card's sides and the finger's edges before measuring.
 
-![Merge and evolve tab](docs/app_merge.png)
+![Finger size tab](docs/app_finger.png)
+
+**Mix designs:** two reference photos → two recipes → 6 bred children, drawn by
+RingForge's own thumbnail renderer.
+
+![Mix designs tab](docs/app_mix.png)
 
 ## Quick start
 
@@ -70,7 +90,7 @@ Without a browser:
 
 ```bash
 python app.py --smoke                                  # builds one ring, checks it, exits
-python -m ringforge examples/solitaire.ring            # -> out/solitaire_metal.stl, _stones.stl, .glb, .png
+python -m ringforge examples/three_stone.ring          # -> out/three_stone_metal.stl, _stones.stl, .glb, .png
 python -m ringforge examples/solitaire.ring --step 0.06          # finer mesh for printing
 python -m ringforge --breed examples/solitaire.ring examples/hammered.ring --seed 4
 ```
@@ -78,34 +98,56 @@ python -m ringforge --breed examples/solitaire.ring examples/hammered.ring --see
 Example output:
 
 ```
-== solitaire
-inner diameter  17.32 mm  (US 7.00, KR 14.0, JP 14.0)
-metal           gold18k: 248.9 mm^3 = 3.88 g, cost 368,440
-stones          1 x 1.039 ct = 1.04 ct
-mesh            326,552 triangles, watertight: yes, 2.3 s
+== three_stone
+ring size       13.0호 (inner diameter 17.00 mm)
+metal           gold14k: 383.4 mm^3 = 5.01 g
+stones          3 stone(s), 0.90 ct
+mesh            291,264 triangles, watertight: yes, 2.5 s
+price           about 976,582 - 1,954,466 won
+check           ✅ Can be made, ⚠️ 1 thing(s) to consider
+   [warning] Weak spot at 30°: Keep at least 65 % of the band: smaller holes or stones there, or a wider band.
 ```
+
+### Optional: Claude features with your own API key (BYOK)
+
+Everything works without a key. A key only adds Claude's photo reading and the ✨ AI mix.
+Two ways to give one:
+
+* paste it into the **API key** field on the *Mix designs* tab. It stays in that browser
+  tab only and is sent only to Anthropic with your requests; **🗑 Forget key** clears it;
+* or create a file `.env` next to `app.py` with `ANTHROPIC_API_KEY=sk-ant-...`
+  (`.env` is in `.gitignore`, so it is never committed).
+
+RingForge never writes the key to disk, a recipe or a log. Tips: create a separate key for
+RingForge in the Anthropic Console, set a **monthly spend limit** there, and delete the
+key in the Console if you think it leaked. One photo analysis is one request with one image
+(a few thousand tokens; more if Claude needs a retry). The model can be changed with the environment variable
+`RINGFORGE_MODEL` (default `claude-sonnet-5-5`).
 
 ## The recipe language
 
 ```text
-# Classic 1 ct solitaire, 6 prongs
-ring size=US7 width=2.3 thickness=1.7 profile=flat
-metal gold18k price=95000
-stone size=6.5 material=diamond setting=prong prongs=6
-engrave "D + M" side=inside depth=0.3
+# Three stones: a 6 mm centre stone in prongs, two small stones sunk flush beside it
+ring size=13호 width=3.2 thickness=2 profile=flat
+metal gold14k
+stone size=6 material=lab_diamond setting=prong prongs=4
+stone size=2.2 material=lab_diamond setting=flush angle=30
+stone size=2.2 material=lab_diamond setting=flush angle=-30
 ```
 
 | Command | Settings |
 |---|---|
-| `ring` | `size` `width` `thickness` `profile` (flat / rounded) |
-| `metal NAME` | `price` (per gram). Names: `silver925` `gold14k` `gold18k` `platinum950` |
-| `stone` | `size` `material` (diamond / moissanite / cz / sapphire) `setting` (prong / bezel / channel) `prongs` `count` |
+| `ring` | `size` (`13호`, `US7`, `17.3mm`…) `width` `thickness` `profile` (flat / rounded) |
+| `metal NAME` | `price` (won per gram) `cast` (after / in_place). Names: `silver925` `gold14k` `gold18k` `platinum950` |
+| `stone` (one line per stone) | `size` `material` `setting` (prong / bezel / flush / channel) `prongs` `count` (channel) `angle` (degrees around the ring, 0 = top) `offset` (mm across the band) |
+| `hole` (one line per hole) | `radius` `angle` `offset` |
 | `pattern KIND` | grooves: `count depth width` · hammered: `dents radius depth seed` · voronoi: `cells line depth seed` |
 | `morph` | blend the first pattern into the second around the ring |
 | `engrave "TEXT"` | `side` (inside / outside) `depth` |
 | `pierced` | `count` `radius` |
 
-Mistakes are all reported at once, with line numbers:
+Materials: `diamond` `lab_diamond` `moissanite` `sapphire` `ruby` `cz` `topaz` `emerald`
+`amethyst` `opal`. Mistakes are all reported at once, with line numbers:
 
 ```text
 line 1: ring has no setting 'widht' (use size, width, thickness, profile)
@@ -117,12 +159,12 @@ rule: grooves: depth 0.9 mm would leave less than 0.8 mm of metal (max 0.40 mm f
 
 ```mermaid
 flowchart LR
-  A[Web UI / .ring file / merge] --> B[RingSpec + manufacturing rules]
-  B --> C[Signed distance field<br/>band − patterns ∪ setting − seats]
+  A[Editor / .ring file / photos / mix] --> B[RingSpec + rules]
+  B --> C[Signed distance field<br/>band − patterns ∪ settings − seats]
   C --> D[Sample near the surface only]
   D --> E[Marching tetrahedra]
-  E --> F[Checks: watertight, volume]
-  F --> G[STL · GLB · weight · carat]
+  E --> F[Checks: watertight, pieces,<br/>cross-sections]
+  F --> G[STL · GLB · weight · carat · price]
 ```
 
 1. **Shapes are distance functions.** Each part returns, for any point, its distance to
@@ -130,18 +172,42 @@ flowchart LR
    *smooth* union rounds the joint where a prong meets the band.
    Example: a point 0.3 mm outside the band but 0.1 mm inside a prong:
    min(+0.3, −0.1) = −0.1 → metal.
-2. **Stone seats** are the stone itself (grown by 0.04 mm) cut out of the metal, so prongs
-   and bezels hug any stone size exactly. Bezel and channel settings also cut an opening
-   slightly smaller than the stone (92 % / 86 %), so a metal lip holds it.
-3. **Patterns** are height maps h(θ, x) on the unrolled band, subtracted from its surface.
-4. **Near-surface sampling:** the grid is split into 8×8×8 blocks; a block whose centre is
+2. **Stones anywhere.** A setting is built at the top of the ring and then rotated to its
+   angle around the finger axis: a point P is looked up as (P − t) · R, with R the
+   rotation by the stone's angle. A stone at 30° on a ring of outer radius 10.5 mm sits at
+   (0, 10.5·sin 30°, 10.5·cos 30°) = (0, 5.25, 9.09) mm.
+3. **Stone seats** are the stone itself (grown by 0.04 mm) cut out of the metal, so prongs
+   and bezels hug any stone size exactly. Bezel, flush and channel settings also cut an
+   opening slightly smaller than the stone, so a metal lip holds it.
+4. **Patterns** are height maps h(θ, x) on the unrolled band, subtracted from its surface.
+5. **Near-surface sampling:** the grid is split into 8×8×8 blocks; a block whose centre is
    further from the surface than half its diagonal cannot contain any surface and is
    skipped. Typically only 25–50 % of the blocks are evaluated.
-5. **Marching tetrahedra:** every grid cube is split into 6 tetrahedra; each has only
+6. **Marching tetrahedra:** every grid cube is split into 6 tetrahedra; each has only
    16 inside/outside cases (generated in code), and no ambiguous ones, so the mesh is
    watertight by construction. Vertices on the same grid edge are merged.
-6. **Checks:** every edge must be shared by exactly two triangles; volume comes from the
-   divergence theorem, Σ a · (b × c) / 6, and becomes weight via the metal's density.
+7. **Can it be made?** Two kinds of checks. *Rules* use the design itself: distances
+   between stones and holes (gap of 0.25 mm, 0.4 mm next to a hole), melting and casting
+   temperatures, stone hardness (Mohs) and heat tolerance, metal minimum thickness.
+   *Geometry checks* use the built ring: every edge shared by exactly two triangles, one
+   connected piece, and the **cross-section** of the band at every degree compared with a
+   plain band: where less than 65 % of the metal is left the ring would bend first
+   (warning), under 40 % it would break (error).
+8. **Weight and price:** volume comes from the divergence theorem, Σ a · (b × c) / 6, and
+   becomes grams via the metal's density. Price = grams × 1.1 (casting loss) × price per
+   gram + stones (carats × a price range per carat) + labour.
+9. **Finger size:** 4 card corners give a homography H (3×3, 8 unknowns, 2 equations per
+   corner), solved as the smallest singular vector of an 8×9 matrix (normalised DLT). H maps
+   photo pixels to millimetres on the table, so the distance between the two finger edges
+   is the finger's width. Before that, each card side is found at 24 places and fitted
+   with a line (the lines cross at the corners, which also handles rounded card corners),
+   and the finger clicks move to the strongest brightness edge along the measuring line.
+   Korean size: 호 = 3 (d − 13.0) + 1.
+10. **Reading a photo without AI:** background = median border colour; ring = pixels that
+    differ from it; metal = median hue and saturation (low saturation = white metal);
+    diamond = a compact blob of colourless, high-contrast facets on top; texture = energy
+    and coherence of the high-pass detail (structure tensor): smooth, lines (grooves) or
+    all directions (hammered).
 
 A longer explanation with worked numbers: [docs/how_it_works.md](docs/how_it_works.md)
 (also in the app's *How it works* tab).
@@ -160,23 +226,53 @@ mesher is slightly more accurate than scikit-image's marching cubes on the same 
 | 0.07 mm | 787,300 | 230.27 mm³ | −0.065 % | −0.076 % | ✅ | 0.70 s |
 | 0.05 mm | 1,531,312 | 230.34 mm³ | −0.034 % | −0.041 % | ✅ | 1.72 s |
 
-**Near-surface sampling** (6-prong solitaire, 0.08 mm grid): 15.5 s → 4.1 s (**3.7×**),
-with the same inside/outside result at every one of the 9.8 million grid points.
+**Near-surface sampling** (6-prong solitaire, 0.08 mm grid): 14.5 s → 5.6 s (**2.6×**),
+only 39 % of the blocks evaluated, with the same inside/outside result at every one of the
+9.9 million grid points.
 
 **Example rings** (0.08 mm grid):
 
 | Example | Metal | Volume | Weight | Stones | Triangles | Watertight | Build time |
 |---|---|---|---|---|---|---|---|
-| `bezel_pierced.ring` | gold14k | 290.2 mm³ | 3.79 g | 1 × 5 mm = 0.47 ct | 839,448 | ✅ | 3.9 s |
-| `channel.ring` | platinum950 | 360.0 mm³ | 7.45 g | 9 × 2 mm = 0.27 ct | 877,484 | ✅ | 3.2 s |
-| `four_prong.ring` | platinum950 | 168.1 mm³ | 3.48 g | 1 × 5 mm = 0.43 ct | 538,708 | ✅ | 2.7 s |
-| `grooves_to_voronoi.ring` | silver925 | 468.7 mm³ | 4.86 g | - | 1,126,076 | ✅ | 3.0 s |
-| `hammered.ring` | silver925 | 301.9 mm³ | 3.13 g | - | 788,232 | ✅ | 3.7 s |
-| `name_band.ring` | silver925 | 537.1 mm³ | 5.56 g | - | 1,167,408 | ✅ | 1.5 s |
-| `solitaire.ring` | gold18k | 249.3 mm³ | 3.88 g | 1 × 6.5 mm = 1.04 ct | 730,160 | ✅ | 6.4 s |
+| `bezel_pierced.ring` | gold14k | 301.9 mm³ | 3.95 g | 1 stone(s) = 0.47 ct | 846,112 | ✅ | 5.8 s |
+| `channel.ring` | platinum950 | 360.2 mm³ | 7.46 g | 9 stone(s) = 0.27 ct | 877,864 | ✅ | 3.6 s |
+| `four_prong.ring` | platinum950 | 169.4 mm³ | 3.51 g | 1 stone(s) = 0.43 ct | 544,124 | ✅ | 3.9 s |
+| `grooves_to_voronoi.ring` | silver925 | 477.1 mm³ | 4.94 g | - | 1,137,972 | ✅ | 3.7 s |
+| `hammered.ring` | silver925 | 304.1 mm³ | 3.15 g | - | 787,524 | ✅ | 4.2 s |
+| `name_band.ring` | silver925 | 537.1 mm³ | 5.56 g | - | 1,167,380 | ✅ | 1.8 s |
+| `solitaire.ring` | gold18k | 250.8 mm³ | 3.91 g | 1 stone(s) = 1.04 ct | 734,264 | ✅ | 7.5 s |
+| `three_stone.ring` | gold14k | 383.9 mm³ | 5.02 g | 3 stone(s) = 0.90 ct | 893,064 | ✅ | 7.5 s |
 
-The 1.04 ct estimate agrees with the jewelers' rule of thumb (D² × depth × 0.0061 = 1.02 ct)
-within 2 %.
+The 1.04 ct estimate for a 6.5 mm diamond agrees with the jewelers' rule of thumb
+(D² × depth × 0.0061 = 1.02 ct) within 2 %.
+
+**Finger measurement:** on a synthetic photo taken at an angle (a 17.00 mm finger), clicks
+that were 2–3 px off gave 17.32 mm (14호, wrong) without snapping and **16.98 mm (13호,
+right)** with snapping.
+
+## Changes from the proposal
+
+| Proposal v2 (Nov 9) | Submitted version |
+|---|---|
+| One stone on top of the ring | Any number of stones and holes, anywhere, placed with a click in the **editor** |
+| Thickness heatmap | **Can-it-be-made checks** in plain language + band coloured by cross-section strength |
+| Weight and cost | Price **range in won** at the Dec 1, 2026 market price, with stones and labour |
+| Ring size from a photo | **Finger size** from a photo with a bank card, or from a thread |
+| US / KR / JP sizes | **Korean 호** in the app (other formats still accepted in recipes) |
+| Photo merge analyzer + AI merge assistant | Built-in photo analysis (free) + Claude with the user's own key (**BYOK**), AI mix with validate-and-retry and a change view |
+| Own marching cubes | Own **marching tetrahedra** (no ambiguous cases, watertight by construction) |
+
+**Success criteria from the proposal**
+
+| Goal | Target | Result |
+|---|---|---|
+| Mesher volume accuracy | error < 0.1 % at 0.07 mm | ✅ −0.065 % |
+| Watertight exports | 100 % of generated meshes | ✅ every example and every test build; the CLI refuses to write a mesh that isn't |
+| Carat estimate | within 5 % of the jewelers' formula | ✅ 2 % |
+| Speed | preview < 3 s, final export < 60 s | ✅ editor preview about 2 s (0.14 mm); export at 0.08 mm 2–8 s |
+| Photo analyzer accuracy | measured on 20–30 hand-labelled photos | ❌ not measured: no labelled photo set yet. The built-in analysis is tested on synthetic images; metal colour is the reliable part |
+| AI assistant | ≥ 90 % valid within 2 retries; 0 invalid recipes reach the engine | ⚠️ the second part is guaranteed by design and tested with a fake model; the first was not measured with the real API |
+| Real-world proof | one printed ring | ❌ not done before the deadline |
 
 ## Tests
 
@@ -185,9 +281,12 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-91 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
+151 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
 (sphere, Pappus' theorem, groove volume) and independent libraries (scikit-image's
-marching cubes and trimesh are used **only in tests**, as references).
+marching cubes and trimesh are used **only in tests and prototypes**, as references). The
+editor logic, the homography (against a known camera), edge snapping (against sub-pixel
+edges), the price and the checks have their own tests. The Claude features are tested
+with a **fake model**: no test ever calls the real API.
 
 ## Project structure
 
@@ -197,46 +296,55 @@ ringforge/
   grid.py       sampling on a grid; near-surface (sparse) sampling
   marching.py   marching tetrahedra: SDF grid -> watertight triangle mesh
   mesh.py       volume, watertight check, normals, STL and GLB writers
-  gems.py       round brilliant polyhedron, carat, stone SDF, placement frames
-  settings.py   prong, bezel and channel settings
+  gems.py       round brilliant polyhedron, carat, stone SDF, stone materials
+  settings.py   prong, bezel, channel (and flush) settings
   patterns.py   grooves, hammered, Voronoi, engraved text, morph
-  ring.py       RingSpec, manufacturing rules, the builder
-  sizes.py      ring sizes (US / KR / JP / mm) and metals
+  ring.py       RingSpec (stones, holes, ...), rules, placing settings, the builder
+  checks.py     can-it-be-made checks: rules, pieces, cross-section strength
+  pricing.py    price range in won
+  bandmap.py    the editor's unrolled band: drawing, clicks <-> (angle, offset)
+  finger.py     finger size: homography, edge and corner snapping, Korean sizes
+  reference.py  reference photos -> recipes (built-in or Claude), AI mix
+  sizes.py      ring sizes and metals
   recipe.py     .ring language: tokenizer, parser, writer
   merge.py      union, morph, breed (genetic algorithm), repair
   render.py     software z-buffer renderer for thumbnails
   __main__.py   command line
-app.py          Gradio web app
-examples/       7 example .ring designs
+app.py          Gradio web app: Editor, Finger size, Recipe, Mix designs, How it works
+examples/       8 example .ring designs
 benchmarks/     accuracy and speed measurements
-tests/          91 tests
+tests/          151 tests
 docs/           images, how_it_works.md, proposals v1 and v2
 prototypes/     early experiments (height-map engine, first SDF gem test)
 ```
 
 ## Limitations and future work
 
-* **Changes from the proposal:** the photo-merge analyzer (two reference photos → new
-  ring), the AI merge assistant, the thickness heatmap and ring size from a photo were
-  not finished by the deadline. The recipe language and merge/evolve were designed so
-  that they can be added on top: each of them only has to produce a recipe.
-* Meshes are dense (0.5–1.5 million triangles at 0.08 mm, 25–60 MB STL files). A mesh
-  simplification step would shrink them.
+* The price is an estimate: metal prices change daily (type today's price per gram), and
+  stone and labour prices are rough assumptions, not quotes from a workshop.
+* The checks follow common jewelry guidelines; they are not a replacement for a
+  jeweler's look before casting precious metal.
+* The finger photo sees only the finger's width, not its depth or how soft it is, so the
+  result is a range of about ±1 호.
+* The built-in photo analysis only reads metal colour, one main stone and the surface
+  texture, and can be wrong on busy backgrounds; Claude (with a key) reads the whole design.
+* Trying the ring on with the camera (AR) was not built.
+* Meshes are dense (0.2–1.2 million triangles, 10–60 MB STL files). A mesh simplification
+  step would shrink them.
 * Marching tetrahedra slightly rounds sharp metal edges (stones stay exact). Dual
   contouring would keep them sharp.
 * Only round brilliant stones. Other cuts (oval, princess, emerald) are also convex
   polyhedra and would fit the same seat-cutting method.
-* Metal densities are typical values; real alloys differ by a few percent. Have a
-  jeweler check a design before casting precious metal.
 
 ## Development and AI assistance
 
-This project was developed with **Claude (Anthropic) as an AI coding assistant**. Commits
-written together with Claude say so in a `Co-Authored-By` line. The idea, the feature
-choices and the scope decisions are the author's; the code was reviewed and tested by the
-author, and every algorithm is explained in [docs/how_it_works.md](docs/how_it_works.md).
-Early experiments are kept in [`prototypes/`](prototypes), and the proposals in
-[`docs/proposal/`](docs/proposal).
+This project was developed with **Claude (Anthropic) as an AI coding assistant**. Some
+commits (3 on Nov 9 and the first 14 on Dec 4) show Claude as the git author; the others
+are authored by David Khegay. Every commit written together with Claude says so in a `Co-Authored-By` line.
+The idea, the feature choices and the scope decisions are the author's; the code was
+reviewed and tested by the author, and every algorithm is explained in
+[docs/how_it_works.md](docs/how_it_works.md). Early experiments are kept in
+[`prototypes/`](prototypes), and the proposals in [`docs/proposal/`](docs/proposal).
 
 ## References
 
@@ -247,28 +355,43 @@ Early experiments are kept in [`prototypes/`](prototypes), and the proposals in
   tetrahedral cells.* IEICE Transactions, 1991 (marching tetrahedra).
 * I. Quilez. *Distance functions* and *Smooth minimum*, iquilezles.org (rounded box,
   capsule and polynomial smooth-min formulas in `sdf.py`).
+* R. Hartley, A. Zisserman. *Multiple View Geometry in Computer Vision*, 2nd ed., 2004:
+  normalised DLT for homographies (algorithm 4.2), used in `finger.py`.
+* J. Bigün, G. Granlund. *Optimal orientation detection of linear symmetry*, ICCV 1987
+  (structure tensor and coherence, used for textures in `reference.py`).
 * M. Tolkowsky. *Diamond Design*, 1919 (round brilliant proportions).
 * R. Dawkins. *The Blind Watchmaker*, 1986 (Biomorphs); J. Secretan et al.
   *Picbreeder*, CHI 2008 (interactive evolution).
 
 **Data**
-* Ring sizes: US scale (Wikipedia, *Ring size*); Japanese JIS S 4700 and the Korean KS
-  "new gauge" (1호 = 13.0 mm inner diameter, +1/3 mm per size), e.g.
-  [calculab.net/ring-size](https://calculab.net/ring-size/).
+* Ring sizes: Korean KS "new gauge" = Japanese JIS S 4700 (1호 = 13.0 mm inner diameter,
+  +1/3 mm per size), e.g. [calculab.net/ring-size](https://calculab.net/ring-size/); US
+  scale (Wikipedia, *Ring size*).
+* Bank card size: ISO/IEC 7810 ID-1, 85.60 × 53.98 mm.
+* Metal prices: Korean market quotes of Dec 1, 2026 (대한공인금거래소, as reported by
+  Korean news): 24K gold 683,000 won per 돈 (3.75 g), platinum 265,200 won,
+  silver 8,930 won. Alloys priced by their precious-metal content.
+* Stone and labour prices in `pricing.py` are **rough assumptions** for a first estimate.
 * Densities: typical published values for sterling silver (10.36 g/cm³), 14k gold (13.07),
   18k gold (15.58), platinum 950 (20.7), diamond (3.52), moissanite (3.21),
-  cubic zirconia (5.7), sapphire (4.0).
+  cubic zirconia (5.7), sapphire and ruby (4.0), topaz (3.53), emerald (2.76),
+  amethyst (2.65), opal (2.1). Mohs hardness and heat tolerance: common gemological
+  tables (e.g. GIA gem encyclopedia).
 
 **Software**
-* [NumPy](https://numpy.org) (BSD), [SciPy](https://scipy.org) (BSD, convex hull),
-  [Pillow](https://python-pillow.org) (HPND, drawing text), [Gradio](https://gradio.app)
-  (Apache-2.0, web UI).
-* Tests only: [pytest](https://pytest.org) (MIT), [scikit-image](https://scikit-image.org)
-  (BSD), [trimesh](https://trimesh.org) (MIT).
-* README images: [three.js](https://threejs.org) (MIT) in headless Chromium
+* [NumPy](https://numpy.org) (BSD), [SciPy](https://scipy.org) (BSD, convex hull,
+  connected components), [Pillow](https://python-pillow.org) (HPND, images and text),
+  [Gradio](https://gradio.app) (Apache-2.0, web UI).
+* Optional: [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python)
+  (MIT) and the Claude API, only with the user's own key.
+* Tests and prototypes only: [pytest](https://pytest.org) (MIT),
+  [scikit-image](https://scikit-image.org) (BSD), [trimesh](https://trimesh.org) (MIT).
+* README images: [three.js](https://threejs.org) (MIT) and
+  [Playwright](https://playwright.dev) (Apache-2.0) in headless Chromium
   ([tools/readme_images](tools/readme_images)).
-* Font: DejaVu Sans Bold, bundled in `ringforge/fonts` under the Bitstream Vera license
-  ([LICENSE-DejaVu.txt](ringforge/fonts/LICENSE-DejaVu.txt)).
+* Font: DejaVu Sans Bold, bundled in `ringforge/fonts` under the Bitstream Vera and Arev
+  font licenses ([LICENSE-DejaVu.txt](ringforge/fonts/LICENSE-DejaVu.txt)).
+* AI assistant used to write the code: Claude (Anthropic), see above.
 * Prior art (no code used): [JewelCraft](https://github.com/mrachinskiy/jewelcraft)
   (Blender add-on, GPL-3), [OpenSCAD](https://openscad.org), build123d.
 

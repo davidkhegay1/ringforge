@@ -1,16 +1,19 @@
 ## How RingForge works
 
-RingForge turns a ring description into a closed 3D mesh in five steps. Every step is
-code in this repository; libraries are only used for arrays (NumPy), the gem's convex
-hull (SciPy), drawing letters (Pillow) and the web page (Gradio).
+RingForge turns a ring description into a closed 3D mesh in five steps, then checks it,
+prices it, and helps you measure your finger and mix designs. Every step is code in this
+repository; libraries are only used for arrays (NumPy), the gem's convex hull and
+connected pieces (SciPy), images and letters (Pillow), the web page (Gradio) and, only with
+your own key, the Claude API.
 
 ### 1. Describe the ring: a recipe
 
 ```
-ring size=US7 width=2.3 thickness=1.7 profile=flat
-metal gold18k price=95000
-stone size=6.5 material=diamond setting=prong prongs=6
-engrave "D + M" side=inside depth=0.3
+ring size=13호 width=3.2 thickness=2 profile=flat
+metal gold14k
+stone size=6 material=lab_diamond setting=prong prongs=4
+stone size=2.2 material=lab_diamond setting=flush angle=30
+stone size=2.2 material=lab_diamond setting=flush angle=-30
 ```
 
 The tokenizer splits each line into words, `key=value` pairs and "quoted text"; the parser
@@ -18,7 +21,14 @@ checks every command and key and reports *every* mistake with its line number. T
 manufacturing rules run: for example a pattern on a 1.2 mm band may cut at most
 1.2 − 0.8 = 0.4 mm, because casting needs at least 0.8 mm of metal.
 
-Ring sizes all become an inner diameter: US 7 → 11.63 + 0.8128 × 7 = **17.32 mm**.
+Ring sizes all become an inner diameter. Korean sizes: d = 13.0 + (호 − 1) / 3, so
+13호 → 13.0 + 12/3 = **17.00 mm**. In the editor you don't write recipes: clicks on the
+band map add `stone` and `hole` lines for you.
+
+**Placing a stone anywhere:** every setting is built at the top of the ring (+z) and then
+turned by its angle around the finger axis (x). To ask "is point P metal?", RingForge turns
+P back instead: P_local = (P − t) · R. With an outer radius of 10.5 mm, a stone at 30° sits
+at (0, 10.5 · sin 30°, 10.5 · cos 30°) = (0, 5.25, 9.09) mm.
 
 ### 2. Shapes as distance functions (SDF)
 
@@ -73,6 +83,59 @@ mesh is **watertight by construction**.
 * **Weight** = volume × density: 249.8 mm³ of 18k gold (15.58 g/cm³) = **3.89 g**.
 * **Carat** = stone volume × 3.52 mg/mm³ ÷ 200 mg: a 6.5 mm diamond = **1.04 ct**
   (jewellers' rule of thumb: 1.02 ct).
+
+### 6. Can it be made?
+
+**Rules** (from the design, before any geometry):
+
+| Rule | Example |
+|---|---|
+| Stones and holes need a gap of 0.25 mm (0.4 mm next to a hole) | 1.5 mm flush stone at 60°, 0.5 mm hole at 64° on 13호: centres 0.7 mm apart, need 0.85 (stone + its metal lip) + 0.5 + 0.4 = 1.75 → ❌ |
+| Cast-in-place melts or cracks some things | platinum casts at about 1800 °C → ❌; emerald, opal, topaz can't take the heat → ❌ |
+| Soft stones scratch in daily wear | opal (Mohs 6) → ⚠️; flush stones need hardness ≥ 8 |
+| Metal needs a minimum thickness | silver band thinner than 1.4 mm → ⚠️ |
+
+**Geometry** (from the built ring): one connected piece (SciPy connected components on the
+triangles), watertight, and the **cross-section strength**: the band is cut at every degree
+and its metal area is compared with a plain band. Example: a 0.5 mm hole in a 2.3 mm band
+removes 1.0 of 2.3 mm of width → 56 % left → ⚠️ weak spot (below 65 %); below 40 % it
+would break → ❌. Angles under a prong or bezel head are skipped (the head adds metal).
+
+**Price:** grams × 1.10 (casting loss) × price per gram + carats × price per carat + labour.
+Example: 3.14 g of 14k × 1.10 × 106,548 won = 368,000 won of metal.
+
+### 7. Finger size from a photo
+
+A bank card is always 85.60 × 53.98 mm. A **homography** H (a 3×3 matrix) maps photo
+pixels to millimetres on the table, even for a tilted photo:
+[u, v, w] = H · [x, y, 1], point = (u/w, v/w). H has 8 unknowns; each clicked corner gives
+2 equations, so 4 corners give exactly 8. They are stacked in an 8×9 matrix A, and h is
+the singular vector of A with the smallest singular value (normalised DLT, Hartley and
+Zisserman).
+
+Clicks are a few pixels off, and 2 px on the corners already moves the result by 0.2 mm,
+so they are snapped first:
+* each card side is found at 24 places (strongest brightness change across the side),
+  fitted with a straight line, and neighbouring lines are crossed: these are the corners
+  (this also handles the card's rounded corners);
+* each finger click moves to the strongest edge along the line through both clicks, with
+  a parabola through the peak for sub-pixel accuracy.
+
+Example: finger 17.00 mm wide, clicks 2–3 px off → 17.32 mm (14호, wrong) without
+snapping, 16.98 mm (13호, right) with it. Korean size: 호 = 3 (d − 13.0) + 1.
+
+### 8. Reference photos
+
+**Without a key** (image statistics): background = median colour of the photo's border;
+ring = pixels further than 40 from it; metal = median hue and saturation (saturation
+below 0.16 → white metal, hue 18–60° → gold); diamond = a compact blob of colourless,
+contrasty facets on top of the ring; texture = energy and coherence of the fine detail
+(structure tensor): smooth, lines → grooves, all directions → hammered.
+
+**With a key** (BYOK): the photo and the recipe grammar go to Claude; the answer must pass
+the parser and rules. If it fails, the error list is sent back (up to 3 tries in total),
+then the built-in analysis is used. The **AI mix** works the same way with two recipes and
+your instruction, and shows which recipe line came from A, B, or is new.
 
 ### Merge & evolve
 
