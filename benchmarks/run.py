@@ -69,7 +69,7 @@ def examples():
         with open(path, encoding="utf-8") as fh:
             spec = recipe.parse(fh.read())
         st = build(spec, step=0.08).stats
-        stones = (f"{st['stones']} × {spec.stone.size:g} mm = {st['stone_carat_total']:.2f} ct"
+        stones = (f"{st['stones']} stone(s) = {st['stone_carat_total']:.2f} ct"
                   if st["stones"] else "-")
         rows.append(f"| `{os.path.basename(path)}` | {spec.metal} | {st['metal_volume_mm3']:.1f} mm³ | "
                     f"{st['metal_weight_g']:.2f} g | {stones} | {st['triangles']:,} | "

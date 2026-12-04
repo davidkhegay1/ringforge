@@ -116,6 +116,7 @@ def write_glb(path, parts):
         roughness  0..1
         flat       True for gems: every triangle gets its own 3 vertices, so the facets
                    look sharp instead of smoothed
+        colors     optional (n, 3) per-vertex colours in 0..1 (e.g. a thickness heatmap)
 
     Layout of a .glb file: a 12-byte header, a JSON chunk that describes the scene,
     and one binary chunk with all vertex and index data, each padded to 4 bytes.
@@ -151,6 +152,7 @@ def write_glb(path, parts):
         pos = V.astype(np.float32)
         nor = N.astype(np.float32)
         idx = F.astype(np.uint32).ravel()
+        colors = part.get("colors")
         acc0 = len(gltf["accessors"])
         gltf["accessors"] += [
             {"bufferView": add_view(pos.tobytes(), 34962), "componentType": 5126,
@@ -166,8 +168,14 @@ def write_glb(path, parts):
             "metallicFactor": float(part.get("metallic", 1.0)),
             "roughnessFactor": float(part.get("roughness", 0.3))},
             "doubleSided": False})
+        attributes = {"POSITION": acc0, "NORMAL": acc0 + 1}
+        if colors is not None and not part.get("flat"):
+            col = np.asarray(colors, np.float32)
+            gltf["accessors"].append({"bufferView": add_view(col.tobytes(), 34962),
+                                      "componentType": 5126, "count": len(col), "type": "VEC3"})
+            attributes["COLOR_0"] = len(gltf["accessors"]) - 1
         gltf["meshes"].append({"primitives": [{
-            "attributes": {"POSITION": acc0, "NORMAL": acc0 + 1}, "indices": acc0 + 2,
+            "attributes": attributes, "indices": acc0 + 2,
             "material": len(gltf["materials"]) - 1}]})
         gltf["nodes"].append({"mesh": len(gltf["meshes"]) - 1})
         gltf["scenes"][0]["nodes"].append(len(gltf["nodes"]) - 1)

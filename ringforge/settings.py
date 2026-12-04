@@ -43,7 +43,8 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
                        gz = Ro + 0.3 - culet depth                -> 13.46 mm
         each prong     base B (inside the band) -> M (just outside the girdle)
                        -> tip T (bent over the crown)
-        gallery rail   capsules linking the prongs at 55 % of the pavilion depth
+        gallery rail   capsules (radius >= 0.35 mm) linking the prongs at 55 % of the
+                       pavilion depth
     """
     gem = Gem(D)
     Ro = Ri + t
@@ -69,7 +70,7 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
         return lambda P: np.minimum(sdf.capsule(P, B, M, pr), sdf.capsule(P, M, T, pr * 0.9))
 
     def make_rail(a, b):
-        return lambda P: sdf.capsule(P, a, b, pr * 0.7)
+        return lambda P: sdf.capsule(P, a, b, max(pr * 0.7, 0.35))
 
     parts = [make_prong(*p) for p in prongs]
     parts += [make_rail(rail[k], rail[(k + 1) % n_prongs]) for k in range(n_prongs)]
@@ -84,7 +85,7 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
 def bezel(Ri, t, w, D):
     """A stone sunk into a metal cup (bezel) whose rim curls slightly over the girdle.
 
-        wall          max(0.45, 0.09 D) mm thick                    (D = 5: 0.45 mm)
+        wall          max(0.6, 0.09 D) mm thick                     (D = 5: 0.6 mm)
         culet         halfway down the band, but at least 0.45 mm from the finger
         opening       92 % of the stone's width above it, so the rim holds the stone
         light hole    45 % of the girdle radius, straight through to the inside
@@ -95,7 +96,7 @@ def bezel(Ri, t, w, D):
     culet_z = max(Ro - 0.5 * t, Ri + 0.45)
     gz = culet_z - gem.bottom
     frame = Frame((0.0, 0.0, gz), (0.0, 0.0, 1.0))
-    wall = max(0.45, 0.09 * D)
+    wall = max(0.6, 0.09 * D)
     tube_r = R + wall
     z0 = np.sqrt(max(Ro ** 2 - tube_r ** 2, 1.0)) - 0.4         # reaches the band's surface
     lip = gz + gem.top * 0.35

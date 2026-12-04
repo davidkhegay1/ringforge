@@ -26,7 +26,7 @@ def wrap(a):
     return (a + np.pi) % TWO_PI - np.pi
 
 
-def grooves(count=24, depth=0.4, width=0.5):
+def grooves(count=24, depth=0.4, width=0.5, band_width=None):
     def h(theta, x, R):
         slot = TWO_PI / count
         s = (theta % slot) * R                        # arc length inside the slot (mm)
@@ -34,11 +34,14 @@ def grooves(count=24, depth=0.4, width=0.5):
     return h
 
 
-def hammered(dents=260, radius=1.1, depth=0.18, seed=1):
+def hammered(dents=260, radius=1.1, depth=0.18, seed=1, band_width=4.0):
+    # The dent centres are drawn ONCE, here, so every call (every block of the grid)
+    # sees the same layout; drawing them inside h() would put seams between blocks.
+    rng = np.random.default_rng(seed)
+    centres = list(zip(rng.uniform(0, TWO_PI, dents),
+                       rng.uniform(-band_width / 2, band_width / 2, dents)))
+
     def h(theta, x, R):
-        rng = np.random.default_rng(seed)
-        half_w = float(np.max(np.abs(x))) if np.size(x) else 1.0
-        centres = zip(rng.uniform(0, TWO_PI, dents), rng.uniform(-half_w, half_w, dents))
         out = np.zeros(np.broadcast(theta, x).shape)
         for t0, x0 in centres:
             d2 = (wrap(theta - t0) * R) ** 2 + (x - x0) ** 2
@@ -48,12 +51,12 @@ def hammered(dents=260, radius=1.1, depth=0.18, seed=1):
     return h
 
 
-def voronoi(cells=70, line=0.28, depth=0.35, seed=3):
+def voronoi(cells=70, line=0.28, depth=0.35, seed=3, band_width=4.0):
+    rng = np.random.default_rng(seed)                 # cell centres drawn once (see hammered)
+    st = rng.uniform(0, TWO_PI, cells)
+    sx = rng.uniform(-band_width / 2, band_width / 2, cells)
+
     def h(theta, x, R):
-        rng = np.random.default_rng(seed)
-        half_w = float(np.max(np.abs(x))) if np.size(x) else 1.0
-        st = rng.uniform(0, TWO_PI, cells)
-        sx = rng.uniform(-half_w, half_w, cells)
         best = np.full(np.broadcast(theta, x).shape, np.inf)
         second = best.copy()
         for t0, x0 in zip(st, sx):
@@ -130,7 +133,7 @@ def text(message, depth=0.3, centre=np.pi, R=10.0, width=2.0, arc_fraction=0.45,
     if not message:
         raise ValueError("engraving text is empty")
     length = arc_fraction * TWO_PI * R
-    mask, _ = text_mask(message, length, width)
+    mask, _ = text_mask(message, length, width)                # ring.validate checks the size
     nu, nv = mask.shape
 
     def h(theta, x, R_):
@@ -142,6 +145,12 @@ def text(message, depth=0.3, centre=np.pi, R=10.0, width=2.0, arc_fraction=0.45,
         out[ok] = -depth * mask[u[ok], v[ok]]
         return out
     return h
+
+
+def letter_height(message, R, width, arc_fraction=0.45):
+    """Height (mm) the letters get after shrinking the text to fit the ring."""
+    _, scale = text_mask(message, arc_fraction * TWO_PI * R, width, px_per_mm=20)
+    return 0.6 * width * scale
 
 
 def sum_maps(maps):

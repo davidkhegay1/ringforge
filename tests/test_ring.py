@@ -72,8 +72,8 @@ def test_validation_lists_every_problem():
 
 
 def test_channel_needs_wide_enough_band():
-    spec = RingSpec(width=2.3, thickness=2.0, stone=Stone(2.0, setting="channel"))
-    with pytest.raises(RingError, match="at least stone"):
+    spec = RingSpec(width=2.3, thickness=2.0, stones=[Stone(2.0, setting="channel")])
+    with pytest.raises(RingError, match="make the band at least"):
         validate(spec)
 
 
@@ -93,7 +93,7 @@ def check(result):
 
 
 def test_plain_band_volume():
-    st = check(build(RingSpec(), step=0.07))
+    st = check(build(RingSpec(size="US7"), step=0.07))
     exact = 2 * math.pi * (8.6598 + 0.85) * (1.7 * 2.3 - (4 - math.pi) * 0.25 ** 2)
     assert st["metal_volume_mm3"] == pytest.approx(exact, rel=0.002)
 
@@ -104,7 +104,7 @@ def test_plain_band_volume():
                                    Stone(2.0, setting="channel", count=7)])
 def test_settings_build_watertight(stone):
     w, t = (3.2, 2.0) if stone.setting == "channel" else (2.6, 1.7)
-    result = build(RingSpec(width=w, thickness=t, stone=stone), step=STEP)
+    result = build(RingSpec(width=w, thickness=t, stones=[stone]), step=STEP)
     st = check(result)
     n = stone.count if stone.setting == "channel" else 1
     assert st["stones"] == n and len(result.stones) == n
@@ -112,7 +112,7 @@ def test_settings_build_watertight(stone):
 
 
 def test_seat_removes_metal_where_the_stone_is():
-    result = build(RingSpec(stone=Stone(6.5, setting="prong")), step=STEP)
+    result = build(RingSpec(stones=[Stone(6.5, setting="prong")]), step=STEP)
     V, _ = result.metal
     gem = Gem(6.5)
     gem_V, _ = result.stones[0]
@@ -137,8 +137,9 @@ def test_patterns_and_engraving_remove_metal():
 def test_grooves_volume_matches_formula():
     """24 grooves, 0.4 deep, 0.5 wide (arc) across a 4 mm band remove about
     24 * 0.5 * 0.4 * 4 = 19.2 mm^3 (slightly less: the slot is narrower deeper in)."""
-    plain = build(RingSpec(width=4.0, thickness=1.5, profile="flat"), step=0.05)
-    grooved = build(RingSpec(width=4.0, thickness=1.5, patterns=[Pattern("grooves")]), step=0.05)
+    plain = build(RingSpec(size="US7", width=4.0, thickness=1.5, profile="flat"), step=0.05)
+    grooved = build(RingSpec(size="US7", width=4.0, thickness=1.5, patterns=[Pattern("grooves")]),
+                    step=0.05)
     removed = plain.stats["metal_volume_mm3"] - grooved.stats["metal_volume_mm3"]
     Ro = parse_size("US7") / 2 + 1.5
     exact = 24 * 0.4 * 4.0 * (0.5 / Ro) * (Ro - 0.2)    # wedge-shaped slots

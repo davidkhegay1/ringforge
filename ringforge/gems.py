@@ -17,8 +17,24 @@ volume about 59 mm^3, which is about 1.04 ct for diamond (see `carat`).
 import numpy as np
 from scipy.spatial import ConvexHull
 
-# Densities in g/cm^3 (= mg/mm^3). 1 carat = 0.2 g.
-STONE_DENSITY = {"diamond": 3.52, "moissanite": 3.21, "cz": 5.7, "sapphire": 4.0}
+# Stone materials. density in g/cm^3 (= mg/mm^3; 1 carat = 0.2 g); hardness on the Mohs
+# scale; heat_safe = survives "casting in place" (wax setting: the stone sits in the wax
+# model and goes through the ~900-1100 C gold/silver casting). Heat-sensitive stones crack,
+# lose color or burn and must be set by hand after casting. Typical published values; a
+# jeweller should confirm for any specific stone (treated stones can differ).
+STONES = {
+    "diamond":     {"name": "Diamond (natural)", "density": 3.52, "hardness": 10, "heat_safe": True},
+    "lab_diamond": {"name": "Diamond (lab-grown)", "density": 3.52, "hardness": 10, "heat_safe": True},
+    "moissanite":  {"name": "Moissanite", "density": 3.21, "hardness": 9.25, "heat_safe": True},
+    "sapphire":    {"name": "Sapphire", "density": 4.0, "hardness": 9, "heat_safe": True},
+    "ruby":        {"name": "Ruby", "density": 4.0, "hardness": 9, "heat_safe": True},
+    "cz":          {"name": "Cubic zirconia", "density": 5.7, "hardness": 8.25, "heat_safe": True},
+    "topaz":       {"name": "Topaz", "density": 3.53, "hardness": 8, "heat_safe": False},
+    "emerald":     {"name": "Emerald", "density": 2.76, "hardness": 7.75, "heat_safe": False},
+    "amethyst":    {"name": "Amethyst", "density": 2.65, "hardness": 7, "heat_safe": False},
+    "opal":        {"name": "Opal", "density": 2.1, "hardness": 6, "heat_safe": False},
+}
+STONE_DENSITY = {k: v["density"] for k, v in STONES.items()}
 
 
 class Gem:

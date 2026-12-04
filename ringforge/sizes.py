@@ -17,12 +17,21 @@ Sources are listed in the README References.
 import math
 import re
 
-# Metal densities in g/cm^3 (typical values; alloys vary by a few percent).
+# Metals. density in g/cm^3 (typical values; alloys vary by a few percent).
+# Rules of thumb used by the manufacturability checks (checks.py):
+#   min_feature  thinnest wall or wire that casts reliably (mm)
+#   min_band     band thickness recommended for daily wear (mm)
+#   cast_temp    approximate casting temperature (C)
+#   soft         bends easily (prongs open, bands go oval)
 METALS = {
-    "silver925": {"name": "Sterling silver 925", "density": 10.36},
-    "gold14k": {"name": "14k gold", "density": 13.07},
-    "gold18k": {"name": "18k gold", "density": 15.58},
-    "platinum950": {"name": "Platinum 950", "density": 20.7},
+    "silver925": {"name": "Sterling silver 925", "density": 10.36, "min_feature": 0.7,
+                  "min_band": 1.4, "cast_temp": 1000, "soft": True},
+    "gold14k": {"name": "14k gold", "density": 13.07, "min_feature": 0.6,
+                "min_band": 1.2, "cast_temp": 1000, "soft": False},
+    "gold18k": {"name": "18k gold", "density": 15.58, "min_feature": 0.6,
+                "min_band": 1.2, "cast_temp": 1050, "soft": False},
+    "platinum950": {"name": "Platinum 950", "density": 20.7, "min_feature": 0.5,
+                    "min_band": 1.2, "cast_temp": 1800, "soft": False},
 }
 
 
