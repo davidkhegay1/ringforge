@@ -112,6 +112,15 @@ def validate(spec):
     pattern). Softer manufacturing advice lives in checks.py.
     """
     problems = []
+    numbers = [("width", spec.width), ("thickness", spec.thickness),
+               ("price", spec.price_per_g), ("pierced radius", spec.pierced_radius)]
+    numbers += [(f"stone {i} {k}", getattr(st, k)) for i, st in enumerate(spec.stones, 1)
+                for k in ("size", "angle", "offset")]
+    numbers += [(f"hole {i} {k}", getattr(h, k)) for i, h in enumerate(spec.holes, 1)
+                for k in ("radius", "angle", "offset")]
+    bad = [name for name, v in numbers if not np.isfinite(float(v))]
+    if bad:                                  # nan / inf would slip past every < and > check
+        raise RingError([f"{name} must be a real number" for name in bad])
     try:
         d = parse_size(spec.size)
     except ValueError as e:
@@ -433,6 +442,7 @@ def build(spec, step=0.08, inspect=True):
     f, lo, hi, placed, margin = metal_sdf(spec, d)
     g, fraction = grid.sample_sparse(f, lo, hi, step, margin=0.6 + margin)
     V, F = marching.marching_tetrahedra(g.values, g.origin, g.step)
+    V, F, specks = mesh.drop_specks(V, F)
     seconds = time.time() - t0
     volume = mesh.signed_volume(V, F)
     stones, carats = [], []
@@ -456,7 +466,7 @@ def build(spec, step=0.08, inspect=True):
         "cost": weight * spec.price_per_g if spec.price_per_g else None,
         "triangles": int(len(F)),
         "watertight": mesh.is_watertight(F),
-        "seconds": seconds,
+        "seconds": seconds, "specks_removed": specks,
         "grid_step_mm": step,
         "evaluated_fraction": fraction,
     }

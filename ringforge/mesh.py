@@ -192,3 +192,39 @@ def write_glb(path, parts):
         fh.write(js)
         fh.write(struct.pack("<I4s", len(blob), b"BIN\x00"))
         fh.write(bytes(blob))
+
+
+def drop_specks(V, F, min_volume=0.05):
+    """Remove tiny loose bits of the mesh; returns (V, F, number removed).
+
+    Where several thin cuts meet (for example Voronoi lines), the grid can leave a crumb of
+    a few thousandths of a mm³ floating next to the ring. Anything under min_volume
+    (0.05 mm³, smaller than a 0.5 mm ball, the smallest detail a workshop can cast) is
+    such a crumb, not part of the design. Bigger separate pieces are kept, and the
+    checks report them.
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    if len(F) == 0:
+        return V, F, 0
+    rows = np.concatenate([F[:, 0], F[:, 1], F[:, 2]])
+    cols = np.concatenate([F[:, 1], F[:, 2], F[:, 0]])
+    graph = coo_matrix((np.ones(len(rows)), (rows, cols)), shape=(len(V), len(V)))
+    _, labels = connected_components(graph, directed=False)
+    face_label = labels[F[:, 0]]
+    ids = np.unique(face_label)
+    if len(ids) == 1:
+        return V, F, 0
+    keep = np.zeros(len(F), bool)
+    removed = 0
+    for i in ids:
+        part = face_label == i
+        if abs(signed_volume(V, F[part])) >= min_volume:
+            keep |= part
+        else:
+            removed += 1
+    F = F[keep]
+    used = np.unique(F)
+    remap = np.full(len(V), -1)
+    remap[used] = np.arange(len(used))
+    return V[used], remap[F], removed

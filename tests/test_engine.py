@@ -109,3 +109,17 @@ def test_glb_structure(tmp_path):
     # the same file loads in an independent library
     scene = trimesh.load(path)
     assert len(scene.geometry) == 2
+
+
+def test_tiny_loose_crumbs_are_removed_but_real_pieces_stay():
+    from ringforge import grid, marching, mesh, sdf
+    import numpy as np
+
+    def two(P, r2):
+        return np.minimum(sdf.sphere(P, (0, 0, 0), 2.0), sdf.sphere(P, (0, 4, 0), r2))
+    for r2, kept in ((0.15, 1), (0.8, 2)):            # 0.014 mm³ crumb vs 2.1 mm³ ball
+        g = grid.sample(lambda P: two(P, r2), (-2.5, -2.5, -2.5), (2.5, 5.5, 2.5), 0.05)
+        V, F = marching.marching_tetrahedra(g.values, g.origin, g.step)
+        V2, F2, removed = mesh.drop_specks(V, F)
+        assert removed == 2 - kept
+        assert mesh.is_watertight(F2) and F2.max() < len(V2)

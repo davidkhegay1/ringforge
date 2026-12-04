@@ -12,7 +12,20 @@ Example (examples/solitaire.ring):
     pattern hammered dents=120 depth=0.15
     engrave "D + M" side=inside depth=0.3
 
-Grammar (one command per line; # starts a comment):
+Grammar: see GRAMMAR below (the app and the AI prompt show the same text).
+
+How it is processed
+1. tokenize(): split a line into tokens, respecting quotes  -> ["engrave", '"D + M"', "side=inside"]
+2. parse(): check each command and key, convert numbers, collect EVERY error with its
+   line number instead of stopping at the first one
+3. the result is a RingSpec; ring.validate() then checks the manufacturing rules
+"""
+import math
+import re
+
+from .ring import PATTERN_DEFAULTS, Engraving, Hole, Pattern, RingError, RingSpec, Stone, validate
+
+GRAMMAR = """Grammar (one command per line; # starts a comment):
 
     line     := command argument*
     argument := WORD | NAME=VALUE | "quoted text"
@@ -28,16 +41,7 @@ Grammar (one command per line; # starts a comment):
     morph     -                   -          (blend the two patterns around the ring)
     engrave   "text"              side depth
     pierced   -                   count radius
-
-How it is processed
-1. tokenize(): split a line into tokens, respecting quotes  -> ["engrave", '"D + M"', "side=inside"]
-2. parse(): check each command and key, convert numbers, collect EVERY error with its
-   line number instead of stopping at the first one
-3. the result is a RingSpec; ring.validate() then checks the manufacturing rules
 """
-import re
-
-from .ring import PATTERN_DEFAULTS, Engraving, Hole, Pattern, RingError, RingSpec, Stone, validate
 
 _TOKEN = re.compile(r'''
     \s*(?:
@@ -99,10 +103,13 @@ def _convert(key, value, kind):
     if kind is str:
         return value.strip('"')
     try:
-        return int(value) if kind is int else float(value)
+        number = int(value) if kind is int else float(value)
     except ValueError:
+        number = None
+    if number is None or not math.isfinite(number):          # also rejects nan and inf
         raise ValueError(f"{key} must be {'a whole number' if kind is int else 'a number'}, "
-                         f"got {value!r}") from None
+                         f"got {value!r}")
+    return number
 
 
 def parse(text, check=True):
