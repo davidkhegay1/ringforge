@@ -1,0 +1,121 @@
+"""Gemstones: an exact round-brilliant polyhedron, its carat weight, and its SDF.
+
+The stone is not meshed by marching tetrahedra: it is a convex polyhedron with exact,
+sharp facets, built from classic round-brilliant proportions (Tolkowsky, 1919),
+all given as fractions of the girdle diameter D:
+
+    table width   56 %  (the flat top)
+    crown height  15 %  (crown angle about 34.5 deg)
+    girdle         3 %  (the thin rim)
+    pavilion      43 %  (pavilion angle about 40.75 deg, down to the point = culet)
+
+Local coordinates: the stone's axis is +z, the girdle's middle is at z = 0.
+
+Example, D = 6.5 mm: total depth = (0.15 + 0.03 + 0.43) * 6.5 = 3.97 mm,
+volume about 59 mm^3, which is about 1.04 ct for diamond (see `carat`).
+"""
+import numpy as np
+from scipy.spatial import ConvexHull
+
+# Densities in g/cm^3 (= mg/mm^3). 1 carat = 0.2 g.
+STONE_DENSITY = {"diamond": 3.52, "moissanite": 3.21, "cz": 5.7, "sapphire": 4.0}
+
+
+class Gem:
+    """A round brilliant stone of girdle diameter D (mm).
+
+    Attributes
+        V, F     the polyhedron's vertices and triangles (local coordinates)
+        planes   (k, 4) facet planes n.x + d = 0 with outward unit normals n
+        top      z of the table (above the girdle middle)
+        bottom   z of the culet (negative)
+        R        girdle radius D / 2
+    """
+
+    def __init__(self, D, table=0.56, crown=0.15, girdle=0.03, pavilion=0.43, n_girdle=32):
+        if not 1.0 <= D <= 20.0:
+            raise ValueError(f"stone size must be between 1 and 20 mm, got {D}")
+        self.D = float(D)
+        R, rt, g = D / 2, table * D / 2, girdle * D
+        ch, pd = crown * D, pavilion * D
+        verts = []
+        for k in range(8):
+            a = k * np.pi / 4
+            verts.append((rt * np.cos(a), rt * np.sin(a), g / 2 + ch))            # table corners
+            b = a + np.pi / 8
+            rm = 0.82 * R                                                         # star / kite points
+            frac = (rm - rt) / (R - rt)
+            verts.append((rm * np.cos(b), rm * np.sin(b), g / 2 + ch * (1 - frac) + 0.02 * D))
+            rp = 0.52 * R                                                         # pavilion mains
+            verts.append((rp * np.cos(a), rp * np.sin(a), -g / 2 - pd * (1 - rp / R) - 0.02 * D))
+        for k in range(n_girdle):                                                 # round girdle
+            a = 2 * np.pi * k / n_girdle
+            verts.append((R * np.cos(a), R * np.sin(a), g / 2))
+            verts.append((R * np.cos(a), R * np.sin(a), -g / 2))
+        verts.append((0.0, 0.0, -g / 2 - pd))                                     # culet
+        V = np.array(verts)
+        hull = ConvexHull(V)
+        F = hull.simplices.copy()
+        # Make every triangle face outwards (away from the stone's centre).
+        n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+        centre = V.mean(0)
+        inward = np.einsum("ij,ij->i", n, V[F].mean(1) - centre) < 0
+        F[inward] = F[inward][:, ::-1]
+        self.V, self.F = V, F
+        # Coplanar triangles share a plane; keep each plane once.
+        self.planes = np.unique(np.round(hull.equations, 9), axis=0)
+        self.top = g / 2 + ch
+        self.bottom = -g / 2 - pd
+        self.R = R
+
+    @property
+    def volume(self):
+        """Volume in mm^3 (divergence theorem, like mesh.signed_volume)."""
+        a, b, c = self.V[self.F[:, 0]], self.V[self.F[:, 1]], self.V[self.F[:, 2]]
+        return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0)
+
+    def carat(self, material="diamond"):
+        """Weight in carats: volume (mm^3) x density (mg/mm^3) / 200 mg.
+
+        D = 6.5 mm diamond: 59.2 mm^3 x 3.52 = 208 mg -> 1.04 ct.
+        The jewellers' rule of thumb D^2 x depth x 0.0061 gives 6.5^2 x 3.97 x 0.0061
+        = 1.02 ct, so the two agree within 2 %.
+        """
+        return self.volume * STONE_DENSITY[material] / 200.0
+
+    def sdf(self, P_local, grow=0.0):
+        """Distance-like value for a convex polyhedron: the largest facet-plane distance.
+
+        Inside the stone every plane gives a negative value; outside at least one is
+        positive. It is exact inside and a slight underestimate near outside edges,
+        which is fine for cutting. `grow` makes the stone that many mm larger, used
+        for the seat so the stone has a little room.
+        """
+        d = np.full(P_local.shape[:-1], -np.inf)
+        for nx, ny, nz, off in self.planes:
+            np.maximum(d, P_local[..., 0] * nx + P_local[..., 1] * ny + P_local[..., 2] * nz + off,
+                       out=d)
+        return d - grow
+
+
+class Frame:
+    """A placed local coordinate system: origin + 3 orthonormal axes (rows).
+
+    The local z axis is `up`; local x follows the finger axis as closely as possible.
+    Used to put a stone anywhere on the ring, pointing outwards.
+    """
+
+    def __init__(self, origin, up):
+        up = np.asarray(up, float)
+        up = up / np.linalg.norm(up)
+        x = np.array([1.0, 0.0, 0.0]) - up[0] * up
+        x /= np.linalg.norm(x)
+        y = np.cross(up, x)
+        self.origin = np.asarray(origin, float)
+        self.axes = np.stack([x, y, up])
+
+    def to_local(self, P):
+        return (P - self.origin) @ self.axes.T
+
+    def to_world(self, V):
+        return V @ self.axes + self.origin
