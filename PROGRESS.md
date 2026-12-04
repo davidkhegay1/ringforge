@@ -1,44 +1,68 @@
 # RingForge progress
 
-_Last updated: Dec 4, 2026_
+_Last updated: Dec 5, 2026, night_
 
 ## Status
 
-**Feature-complete for submission** (deadline Dec 6, 2026 23:59; planned Dec 5).
+Deadline Dec 6, 2026 23:59 KST; planned submission Dec 6 around 20:00 (repo URL + source
+zip on E-class).
+
+**Scope (David, Dec 4 19:52):** main functions are finger measurement (Korean size only),
+a 3D ring editor with an instant "can it be made?" check for ordinary people, an
+approximate price, and reference-photo analysis with style mixing. BYOK hybrid for AI
+(Dec 4 20:09): no key -> free built-in analysis, key -> Claude.
 
 | Part | Files | Status |
 |---|---|---|
 | SDF primitives and operations | `ringforge/sdf.py` | done (Nov 9, PR #1) |
 | Grid sampling, near-surface sampling | `ringforge/grid.py` | done Dec 4 |
 | Marching tetrahedra (own mesher) | `ringforge/marching.py` | done Dec 4 |
-| Mesh checks, STL / GLB writers | `ringforge/mesh.py` | done Dec 4 |
-| Gems (round brilliant, carat) | `ringforge/gems.py` | done Dec 4 |
-| Settings: prong 4/6, bezel, channel | `ringforge/settings.py` | done Dec 4 |
+| Mesh checks, STL / GLB writers (+ vertex colours) | `ringforge/mesh.py` | done Dec 4 |
+| Gems (round brilliant, carat, 10 materials) | `ringforge/gems.py` | done Dec 4 |
+| Settings: prong 4/6, bezel, flush, channel | `ringforge/settings.py` | done Dec 4 |
 | Patterns, morph, engraving, pierced | `ringforge/patterns.py` | done Dec 4 |
-| Sizes (US / KR / JP / mm), metals | `ringforge/sizes.py` | done Dec 4 |
-| Builder and manufacturing rules | `ringforge/ring.py` | done Dec 4 |
-| `.ring` recipe language | `ringforge/recipe.py`, `examples/` | done Dec 4 |
+| Several stones and holes anywhere, rules, builder | `ringforge/ring.py` | done Dec 4 |
+| Can-it-be-made checks (rules + cross-sections) | `ringforge/checks.py` | done Dec 4 |
+| Price range in won | `ringforge/pricing.py` | done Dec 4 |
+| Editor band map | `ringforge/bandmap.py` | done Dec 4 |
+| Finger size (homography, snapping, thread) | `ringforge/finger.py` | done Dec 4 |
+| Reference photos (built-in / Claude), AI mix | `ringforge/reference.py` | done Dec 4 |
+| `.ring` recipe language (stone/hole lines) | `ringforge/recipe.py`, `examples/` | done Dec 4 |
 | Merge: union, morph, breed | `ringforge/merge.py` | done Dec 4 |
-| Thumbnail renderer | `ringforge/render.py` | done Dec 4 |
-| Web app, command line | `app.py`, `ringforge/__main__.py` | done Dec 4 |
-| Tests (91), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 4 |
-| README with images and GIF | `README.md`, `docs/` | done Dec 4 |
+| Web app: Editor, Finger size, Recipe, Mix designs, How it works | `app.py` | done Dec 4 |
+| Tests (151), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 5 |
+| README (new features, BYOK, changes from proposal) | `README.md` | updated Dec 4; screenshots to refresh |
 
-## Not done (from proposal v2)
+## Next
 
-Photo-merge analyzer, AI merge assistant, thickness heatmap, ring size from photo. Listed
-under "Limitations and future work" in the README. Optional extras if time remains before
-submission: thickness heatmap, AI merge assistant (both would only need to plug into the
-existing recipe / builder).
+1. Done Dec 5 01:00-02:00: code-reviewer (14 findings, all fixed) and geometry-verifier
+   (all checks pass; only stale numbers), benchmarks refreshed, how_it_works.md updated.
+2. README screenshots (editor, finger, mix).
+3. Test with David's real photos: finger + bank card, 2-4 reference rings (photos are
+   never committed). Test the AI mix with David's own key on his computer.
+4. submission-checker dry run, then the source zip (`git archive`) and the cheat sheet
+   for the professor's questions.
+5. Stretch only if everything else is done: try-on on a hand photo.
+
+## Open problems
+
+- The built-in photo analysis is reliable for metal colour only; stones and texture are
+  guesses (honestly labelled in the app and README). Not measured on real labelled photos.
+- The AI path was tested only with a fake model (no key in the development container).
+- No real 3D print.
 
 ## Known numbers
 
 | Check | Value |
 |---|---|
 | Plain US 7 band 2.3 x 1.7 mm, 0.07 mm grid | 230.27 mm³ vs exact 230.42 (−0.065 %); scikit-image −0.076 % |
-| 6-prong solitaire, 6.5 mm stone, 0.08 mm grid | 249.3 mm³, 3.88 g 18k, 1.04 ct, 730k triangles, watertight |
-| Near-surface sampling speed-up (solitaire) | 3.7x (15.5 s -> 4.1 s), identical signs everywhere |
-| All 7 examples | watertight, 1.5-6.4 s each |
+| 6-prong solitaire, 6.5 mm stone | 1.04 ct (rule of thumb 1.02 ct) |
+| Near-surface sampling speed-up (solitaire, 0.08 mm) | 2.6x (14.5 s -> 5.6 s, 39 % of blocks), identical signs everywhere (was 3.7x before the multi-stone refactor: bigger safety margin) |
+| All 8 examples at 0.08 mm | watertight, 1.8-7.5 s; solitaire 250.8 mm³ = 3.91 g 18k |
+| Editor preview (0.14 mm grid) | about 2 s per change, ~230k triangles |
+| Finger photo, synthetic 17.00 mm finger, clicks 2-3 px off | 17.32 mm without snapping, 16.98 mm with snapping |
+| Korean size | d = 13.0 + (호 − 1) / 3 mm; 13호 = 17.00 mm, 14호 = 17.33 mm |
+| Metal prices (Dec 1, 2026) | 18k 136,600 won/g, 14k 106,548, Pt950 67,184, silver925 2,203 |
 
 ## Decisions log
 
@@ -46,8 +70,14 @@ existing recipe / builder).
 - Nov 9: professor approved; asked for gem support -> engine switched to SDF; proposal v2
   (with AI merge assistant).
 - Nov 9 - Dec 3: no work (only Stage 1.1 in PR #1).
-- Dec 4: scope cut to a complete core for the deadline (photo merge, AI assistant,
-  thickness heatmap, size from photo moved to future work). Mesher is marching
-  tetrahedra (16 cases, no ambiguity, watertight by construction) instead of classic
-  marching cubes. Korean sizes use the KS new gauge (= JIS): 14호 = 17.33 mm = US 7.
-  Outside engraving runs the other way round from inside engraving so neither is mirrored.
+- Dec 4 (day): complete core engine, recipe language, merge/evolve, app, README.
+  Mesher is marching tetrahedra (16 cases, no ambiguity, watertight by construction)
+  instead of classic marching cubes. Korean sizes use the KS new gauge (= JIS).
+- Dec 4 19:52: re-scoped to editor + checks + price + finger size + reference mixing; KR
+  sizes only in the UI. Live camera AR judged unrealistic for the deadline.
+- Dec 4 20:09: hybrid BYOK for the AI features; key only from the UI field (memory only)
+  or ANTHROPIC_API_KEY / .env; never stored.
+- Thickness heatmap replaced by the cross-section strength check (fine details such as
+  letters and channel bridges are not structural; the band's cross-section is).
+- From Dec 4 evening, commits are authored by David Khegay with the Co-Authored-By line
+  (earlier ones show Claude as the author; disclosed in the README).
