@@ -1,0 +1,90 @@
+"""The editor: band map maths and what clicks, edits and deletes do (no browser needed)."""
+import pytest
+
+import app
+from ringforge import bandmap
+from ringforge.ring import RingSpec, Stone, build
+
+
+def plain():
+    return RingSpec(size="13호", width=2.3, thickness=1.7, metal="gold14k")
+
+
+def test_pixel_to_place_round_trip():
+    spec = app.DEFAULT
+    for angle, offset in [(0, 0), (60, 0.3), (-120, -0.5), (179, 1.1)]:
+        x, y = bandmap.to_px(spec, angle, offset)
+        assert bandmap.to_place(spec, x, y) == (pytest.approx(angle, abs=0.1),
+                                                pytest.approx(offset, abs=0.01))
+
+
+def test_clicks_outside_the_band_are_clipped():
+    spec = plain()
+    assert bandmap.to_place(spec, -50, -50) == (-180, 1.15)
+    assert bandmap.to_place(spec, 5000, 5000) == (180, -1.15)
+
+
+def test_map_leaves_room_for_a_big_head():
+    # 6 mm stone in prongs: footprint radius 3.54 mm, much wider than the 2.3 mm band
+    g = bandmap._geometry(app.DEFAULT)
+    assert g["scale_y"] == pytest.approx(160 / 7.08, rel=0.01)
+    assert g["top"] > 50
+    w, h = bandmap.size_px(app.DEFAULT)
+    assert (w, h) == (720, 2 * g["top"] + g["band_h"] + bandmap.PAD)
+    assert bandmap.draw(app.DEFAULT).size == (w, h)
+
+
+def test_hit_finds_the_nearest_element():
+    spec = plain()
+    spec.stones = [Stone(1.5, "cz", "flush", angle=40)]
+    spec.holes = [app.Hole(0.4, angle=-40)]
+    assert bandmap.hit(spec, 41, 0.1) == ("stone", 0)
+    assert bandmap.hit(spec, -40, 0) == ("hole", 0)
+    assert bandmap.hit(spec, 120, 0) is None
+
+
+def test_adding_a_flush_stone_fits_it_to_the_band():
+    spec = plain()
+    x, y = bandmap.to_px(spec, 30, 1.0)               # click near the edge
+    new, sel = app.click(spec, None, "Add flush stone", x, y)
+    s = new.stones[0]
+    assert sel == ("stone", 0)
+    assert s.setting == "flush" and s.angle == pytest.approx(30, abs=0.1)
+    assert s.size == 1.5                               # 2.3 mm band: 2.3 - 0.8
+    assert s.offset == 0                               # no room to move across
+    assert spec.stones == []                           # the old spec is not changed
+
+
+def test_adding_a_hole_and_a_head():
+    spec = plain()
+    x, y = bandmap.to_px(spec, -20, -0.9)
+    spec, sel = app.click(spec, None, "Add hole", x, y)
+    assert sel == ("hole", 0) and spec.holes[0].radius == 0.5
+    assert spec.holes[0].offset == pytest.approx(-0.25)   # 1.15 - 0.4 - 0.5
+    x, y = bandmap.to_px(spec, 0, 0.8)
+    spec, sel = app.click(spec, sel, "Add stone in prongs", x, y)
+    assert spec.stones[0].setting == "prong" and spec.stones[0].offset == 0
+
+
+def test_select_edit_and_delete():
+    spec = plain()
+    spec.stones = [Stone(1.5, "cz", "flush", angle=40)]
+    x, y = bandmap.to_px(spec, 40, 0)
+    spec, sel = app.click(spec, None, "Select / move", x, y)
+    assert sel == ("stone", 0)
+    spec = app.edit_selected(spec, sel, -30, 0, 1.4, "sapphire", "flush", 4)
+    assert (spec.stones[0].angle, spec.stones[0].size, spec.stones[0].material) == \
+        (-30, 1.4, "sapphire")
+    spec = app.edit_selected(spec, sel, -30, 0, 1.4, "sapphire", "bezel", 4)
+    assert spec.stones[0].size == 2.0                  # bezel minimum
+    spec, sel = app.delete_selected(spec, sel)
+    assert spec.stones == [] and sel is None
+
+
+def test_errors_are_marked_on_the_map():
+    spec = plain()
+    spec.stones = [Stone(1.5, "lab_diamond", "flush", angle=60)]
+    spec.holes = [app.Hole(0.5, angle=64)]             # 0.8 mm apart: too close
+    result = build(spec, step=0.2)
+    bad = app.bad_elements(spec, result.issues)
+    assert bad and bad <= {("stone", 0), ("hole", 0)}

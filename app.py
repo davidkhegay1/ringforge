@@ -4,257 +4,448 @@
     python app.py --smoke    -> build one ring without a browser and exit (used by tests)
 
 Tabs
-    Design          sliders and menus -> 3D preview, weight / cost / carat, downloads
-    Recipe          write or load a .ring recipe and build it
-    Merge & evolve  two parent recipes -> union, morph, or 6 bred children to pick from
-    How it works    a short explanation of the engine
+    Editor          the main tool: size, band, metal; click the band map to add stones and
+                    holes, drag sliders to move them; every change rebuilds the 3D model,
+                    re-checks whether it can be made and re-estimates the price
+    Recipe          write or load a .ring recipe
+    Merge & evolve  two designs -> union, morph, or 6 bred children to pick from
+    How it works    the engine, explained
 """
+import copy
 import glob
 import os
+import shutil
 import sys
 import tempfile
+from collections import deque
 
-from ringforge import merge, recipe, render
-from ringforge.gems import STONE_DENSITY
+from ringforge import bandmap, checks, merge, pricing, recipe, render
+from ringforge.gems import STONES
 from ringforge.recipe import RecipeError
-from ringforge.ring import (METAL_COLORS, Engraving, Pattern, RingError, RingSpec, Stone,
-                            build)
+from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
+                            RingSpec, Stone, build)
 from ringforge.sizes import METALS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXAMPLES = {os.path.splitext(os.path.basename(p))[0]: p
             for p in sorted(glob.glob(os.path.join(HERE, "examples", "*.ring")))}
+PREVIEW_STEP = 0.14
 QUALITY = {"Preview (fast)": 0.14, "Normal": 0.1, "Fine (for printing)": 0.07}
+KR_SIZES = [f"{n}호" for n in range(1, 31)]
+METAL_CHOICES = [(v["name"], k) for k, v in METALS.items()]
+STONE_CHOICES = [(v["name"], k) for k, v in STONES.items()]
+TOOLS = ["Select / move", "Add stone in prongs", "Add stone in a bezel",
+         "Add flush stone", "Add hole"]
+NEW_STONE = {"Add stone in prongs": ("prong", 5.0), "Add stone in a bezel": ("bezel", 4.0),
+             "Add flush stone": ("flush", 1.8)}
+DEFAULT = RingSpec(size="13호", width=2.3, thickness=1.7, metal="gold14k",
+                   stones=[Stone(6.0, "lab_diamond", "prong", 6)])
+
+_recent_dirs = deque()
+
+
+def _new_dir():
+    """A temp folder for one build's files; only the 8 newest are kept on disk."""
+    d = tempfile.mkdtemp(prefix="ringforge_")
+    _recent_dirs.append(d)
+    while len(_recent_dirs) > 8:
+        shutil.rmtree(_recent_dirs.popleft(), ignore_errors=True)
+    return d
 
 
 def read_example(name):
-    with open(EXAMPLES[name], encoding="utf-8") as fh:
+    with open(EXAMPLES[name], encoding="utf-8-sig") as fh:
         return fh.read()
 
 
+# ---------------------------------------------------------------------------
+# Building and describing a ring
+# ---------------------------------------------------------------------------
+
 def stats_markdown(st, spec):
-    sizes = f"US {st['us_size']:.2f} · {st['kr_size']:.1f}호 · JP {st['jp_size']:.1f}"
-    cost = f" · cost **{st['cost']:,.0f}**" if st["cost"] else ""
-    rows = [
-        ("Inner diameter", f"{st['inner_diameter_mm']:.2f} mm ({sizes})"),
-        ("Metal", f"{METALS[spec.metal]['name']} · {st['metal_volume_mm3']:.1f} mm³ · "
-                  f"**{st['metal_weight_g']:.2f} g**{cost}"),
-    ]
+    rows = [("Ring size", f"{st['kr_size']:.1f}호 (inner diameter {st['inner_diameter_mm']:.2f} mm)"),
+            ("Metal", f"{METALS[spec.metal]['name']}: **{st['metal_weight_g']:.2f} g** "
+                      f"({st['metal_volume_mm3']:.0f} mm³)")]
     if st["stones"]:
-        s = spec.stone
-        rows.append(("Stones", f"{st['stones']} × {s.size:g} mm {s.material} "
-                               f"({st['stone_carat_each']:.3f} ct each) · **{st['stone_carat_total']:.2f} ct**"))
-    others = " · ".join(f"{METALS[m]['name']} {g:.2f} g" for m, g in st["weights_g"].items()
-                        if m != spec.metal)
-    rows += [
-        ("Same ring in", others),
-        ("Mesh", f"{st['triangles']:,} triangles · watertight {'✅' if st['watertight'] else '❌'} · "
-                 f"built in {st['seconds']:.1f} s (grid {st['grid_step_mm']} mm, "
-                 f"{st['evaluated_fraction'] * 100:.0f} % of blocks evaluated)"),
-    ]
+        rows.append(("Stones", f"{st['stones']} stone(s), **{st['stone_carat_total']:.2f} ct** in total"))
+    rows.append(("3D model", f"{st['triangles']:,} triangles · closed surface "
+                             f"{'✅' if st['watertight'] else '❌'} · built in {st['seconds']:.1f} s"))
     return "| | |\n|---|---|\n" + "\n".join(f"| {a} | {b} |" for a, b in rows)
 
 
 def problems_markdown(err):
     items = getattr(err, "problems", [str(err)])
-    return "### ⚠️ This ring can't be made yet\n" + "\n".join(f"- {p}" for p in items)
+    return "\n".join(f"❌ {p}" for p in items)
 
 
-def run(spec, step):
-    """Build a spec and write the files the UI shows. Returns (glb, stats, files, recipe)."""
+def run(spec, step, weak=False, price_per_g=None):
+    """Build a spec and write its files. Returns a dict for the UI."""
     result = build(spec, step=step)
-    folder = tempfile.mkdtemp(prefix="ringforge_")
-    prefix = os.path.join(folder, "ring")
+    prefix = os.path.join(_new_dir(), "ring")
+    colors = None
+    if weak and getattr(result, "cross_sections", None) is not None:
+        colors = checks.weak_spot_colors(result, *result.cross_sections)
+    glb = result.save_glb(prefix + ".glb", vertex_colors=colors)
     files = result.save_stl(prefix)
-    glb = result.save_glb(prefix + ".glb")
     text = recipe.to_text(spec)
     with open(prefix + ".ring", "w", encoding="utf-8") as fh:
         fh.write(text)
     files.append(prefix + ".ring")
-    return glb, stats_markdown(result.stats, spec), files, text
-
-
-def spec_from_controls(size, width, thickness, profile, metal, price, setting, stone_size,
-                       material, prongs, count, pattern1, pattern2, morph_on, depth,
-                       text, side, text_depth, pierced):
-    stone = None
-    if setting != "none":
-        stone = Stone(size=stone_size, material=material, setting=setting,
-                      prongs=int(prongs), count=int(count))
-    patterns = [Pattern(p, {"depth": depth}) for p in (pattern1, pattern2) if p != "none"]
-    engravings = [Engraving(text.strip(), side, text_depth)] if text.strip() else []
-    return RingSpec(size=size, width=width, thickness=thickness, profile=profile, metal=metal,
-                    price_per_g=price or 0.0, stone=stone, patterns=patterns,
-                    engravings=engravings, pierced=int(pierced), morph=bool(morph_on))
-
-
-def build_ui():
-    import gradio as gr
-
-    def design(*args):
-        quality = args[-1]
-        try:
-            spec = spec_from_controls(*args[:-1])
-            glb, stats, files, text = run(spec, QUALITY[quality])
-            return glb, stats, files, text
-        except (RingError, RecipeError, ValueError) as e:
-            return None, problems_markdown(e), None, ""
-
-    def from_recipe(text, quality):
-        try:
-            spec = recipe.parse(text)
-            return run(spec, QUALITY[quality])[:3]
-        except (RingError, RecipeError, ValueError) as e:
-            return None, problems_markdown(e), None
-
-    def do_merge(mode, a_text, b_text):
-        try:
-            a, b = recipe.parse(a_text), recipe.parse(b_text)
-            if mode == "union":
-                kids = [merge.union(a, b)]
-            elif mode == "morph":
-                kids = [merge.morph(a, b)]
-            else:
-                kids = merge.breed(a, b, n=6)
-        except (RingError, RecipeError, ValueError) as e:
-            return [], problems_markdown(e), []
-        gallery = []
-        for i, k in enumerate(kids):
-            r = build(k, step=0.16)
-            img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256)
-            label = f"#{i + 1} · {k.width:g}×{k.thickness:g} mm · {METALS[k.metal]['name']}"
-            if k.stone:
-                label += f" · {k.stone.size:g} mm {k.stone.setting}"
-            gallery.append((img, label))
-        texts = [recipe.to_text(k, title=f"child {i + 1}") for i, k in enumerate(kids)]
-        msg = (f"**{len(kids)} design(s).** Click one to see its recipe, then use it as a "
-               "parent or open it in 3D.")
-        return gallery, msg, texts
-
-    with gr.Blocks(title="RingForge") as ui:
-        gr.Markdown("# 💍 RingForge\nDesign rings that can actually be made: real sizes, "
-                    "real stone seats, watertight STL files for printing or casting.")
-        with gr.Tab("Design"):
-            with gr.Row():
-                with gr.Column(scale=1):
-                    size = gr.Textbox("US7", label="Ring size",
-                                      info="US7 · 14호 / KR14 · JP14 · 17.3mm · c54 (circumference)")
-                    with gr.Row():
-                        width = gr.Slider(1.6, 8, 2.3, step=0.1, label="Width (mm)")
-                        thickness = gr.Slider(1.2, 3, 1.7, step=0.05, label="Thickness (mm)")
-                    profile = gr.Radio(["flat", "rounded"], value="flat", label="Profile")
-                    with gr.Row():
-                        metal = gr.Dropdown(list(METALS), value="gold18k", label="Metal")
-                        price = gr.Number(0, label="Price per gram (0 = hide cost)")
-                    with gr.Accordion("Stone", open=True):
-                        setting = gr.Dropdown(["none", "prong", "bezel", "channel"], value="prong",
-                                              label="Setting")
-                        with gr.Row():
-                            stone_size = gr.Slider(1.2, 12, 6.5, step=0.1, label="Stone size (mm)")
-                            material = gr.Dropdown(list(STONE_DENSITY), value="diamond",
-                                                   label="Material")
-                        with gr.Row():
-                            prongs = gr.Radio([4, 6], value=6, label="Prongs")
-                            count = gr.Slider(1, 15, 9, step=1, label="Channel stones")
-                    with gr.Accordion("Surface", open=False):
-                        with gr.Row():
-                            pattern1 = gr.Dropdown(["none", "grooves", "hammered", "voronoi"],
-                                                   value="none", label="Pattern")
-                            pattern2 = gr.Dropdown(["none", "grooves", "hammered", "voronoi"],
-                                                   value="none", label="Second pattern")
-                        morph_on = gr.Checkbox(False, label="Morph: first pattern on top turns "
-                                                            "into the second at the bottom")
-                        depth = gr.Slider(0.08, 0.6, 0.25, step=0.01, label="Pattern depth (mm)")
-                        pierced = gr.Slider(0, 20, 0, step=1, label="Pierced holes")
-                    with gr.Accordion("Engraving", open=False):
-                        text = gr.Textbox("", label="Text (Korean works too)")
-                        with gr.Row():
-                            side = gr.Radio(["inside", "outside"], value="inside", label="Side")
-                            text_depth = gr.Slider(0.1, 0.5, 0.3, step=0.05, label="Depth (mm)")
-                    quality = gr.Radio(list(QUALITY), value="Preview (fast)", label="Quality")
-                    go = gr.Button("Build ring", variant="primary")
-                with gr.Column(scale=1):
-                    view = gr.Model3D(label="3D preview (drag to rotate)", height=460,
-                                      clear_color=(0.96, 0.95, 0.93, 1.0), camera_position=(30, 65, None))
-                    stats = gr.Markdown()
-                    files = gr.File(label="Downloads: metal STL, stones STL, .ring recipe",
-                                    file_count="multiple")
-                    recipe_out = gr.Code(label="This design as a recipe", language=None)
-            inputs = [size, width, thickness, profile, metal, price, setting, stone_size,
-                      material, prongs, count, pattern1, pattern2, morph_on, depth, text, side,
-                      text_depth, pierced, quality]
-            go.click(design, inputs, [view, stats, files, recipe_out])
-
-        with gr.Tab("Recipe"):
-            with gr.Row():
-                with gr.Column():
-                    pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Load an example")
-                    text_in = gr.Code(read_example("solitaire"), label=".ring recipe",
-                                      language=None, lines=12)
-                    q2 = gr.Radio(list(QUALITY), value="Preview (fast)", label="Quality")
-                    go2 = gr.Button("Build recipe", variant="primary")
-                    gr.Markdown(recipe.__doc__.split("Grammar")[1].split("How it")[0]
-                                .replace("(one command per line; # starts a comment):",
-                                         "**Grammar** (one command per line, `#` starts a comment):"))
-                with gr.Column():
-                    view2 = gr.Model3D(label="3D preview", height=460,
-                                       clear_color=(0.96, 0.95, 0.93, 1.0), camera_position=(30, 65, None))
-                    stats2 = gr.Markdown()
-                    files2 = gr.File(label="Downloads", file_count="multiple")
-            pick.change(read_example, pick, text_in)
-            go2.click(from_recipe, [text_in, q2], [view2, stats2, files2])
-
-        with gr.Tab("Merge & evolve"):
-            child_texts = gr.State([])
-            with gr.Row():
-                with gr.Column():
-                    a_pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Parent A")
-                    a_text = gr.Code(read_example("solitaire"), language=None, lines=7)
-                with gr.Column():
-                    b_pick = gr.Dropdown(list(EXAMPLES), value="hammered", label="Parent B")
-                    b_text = gr.Code(read_example("hammered"), language=None, lines=7)
-            a_pick.change(read_example, a_pick, a_text)
-            b_pick.change(read_example, b_pick, b_text)
-            with gr.Row():
-                b_union = gr.Button("Union: A's ring + all patterns")
-                b_morph = gr.Button("Morph: A's pattern into B's")
-                b_breed = gr.Button("Breed 6 children", variant="primary")
-            msg = gr.Markdown()
-            gallery = gr.Gallery(label="Results", columns=6, height=300, allow_preview=False)
-            chosen = gr.Code(label="Chosen design", language=None, lines=7)
-            with gr.Row():
-                use_a = gr.Button("Use as parent A")
-                use_b = gr.Button("Use as parent B")
-                open3d = gr.Button("Open in 3D", variant="primary")
-            view3 = gr.Model3D(label="3D preview", height=420, clear_color=(0.96, 0.95, 0.93, 1.0), camera_position=(30, 65, None))
-            stats3 = gr.Markdown()
-            files3 = gr.File(label="Downloads", file_count="multiple")
-
-            for button, mode in ((b_union, "union"), (b_morph, "morph"), (b_breed, "breed")):
-                button.click(lambda a, b, m=mode: do_merge(m, a, b), [a_text, b_text],
-                             [gallery, msg, child_texts])
-
-            def select(texts, evt: gr.SelectData):
-                return texts[evt.index] if texts else ""
-            gallery.select(select, child_texts, chosen)
-            use_a.click(lambda t: t, chosen, a_text)
-            use_b.click(lambda t: t, chosen, b_text)
-            open3d.click(lambda t: from_recipe(t, "Normal"), chosen, [view3, stats3, files3])
-
-        with gr.Tab("How it works"):
-            with open(os.path.join(HERE, "docs", "how_it_works.md"), encoding="utf-8") as fh:
-                gr.Markdown(fh.read())
-    return ui
+    issues = result.issues
+    return {
+        "result": result, "glb": glb, "files": files, "recipe": text,
+        "verdict": "## " + checks.summary(issues),
+        "issues": "\n\n".join(i.markdown() for i in issues) or "Nothing to fix. 👍",
+        "price": pricing.markdown(pricing.estimate(result, price_per_g)),
+        "stats": stats_markdown(result.stats, spec),
+    }
 
 
 def smoke():
     """Build the solitaire example without a browser; exit code 0 if all is well."""
     spec = recipe.parse(read_example("solitaire"))
-    glb, stats, files, _ = run(spec, 0.2)
-    print(stats)
-    ok = os.path.exists(glb) and all(os.path.exists(f) for f in files) and "✅" in stats
+    out = run(spec, 0.2)
+    print(out["verdict"], "\n", out["stats"], "\n", out["price"])
+    ok = (os.path.exists(out["glb"]) and all(os.path.exists(f) for f in out["files"])
+          and out["result"].stats["watertight"])
     print("smoke test:", "OK" if ok else "FAILED")
     return 0 if ok else 1
+
+
+# ---------------------------------------------------------------------------
+# Editor logic (plain functions: easy to test without a browser)
+# ---------------------------------------------------------------------------
+
+def click(spec, selected, tool, x_px, y_px):
+    """What a click on the band map does. Returns (new spec, new selection)."""
+    spec = copy.deepcopy(spec)
+    angle, offset = bandmap.to_place(spec, x_px, y_px)
+    if tool == "Select / move":
+        return spec, bandmap.hit(spec, angle, offset)
+    if tool == "Add hole":
+        r = round(min(0.5, spec.width / 2 - 0.45), 2)
+        if r < 0.2:
+            return spec, selected
+        room = spec.width / 2 - 0.4 - r
+        offset = max(min(offset, room), -room)
+        spec.holes.append(Hole(radius=r, angle=angle, offset=round(offset, 2)))
+        return spec, ("hole", len(spec.holes) - 1)
+    setting, size = NEW_STONE[tool]
+    if setting == "flush":
+        size = round(min(size, spec.width - 0.8, (spec.thickness - 0.4) / 0.61), 1)
+        size = max(size, 1.2)
+        room = max(spec.width / 2 - 0.4 - size / 2, 0.0)
+        offset = max(min(offset, room), -room)
+    else:
+        offset = 0.0                       # heads sit on the band's centre line
+    material = spec.stones[0].material if spec.stones else "lab_diamond"
+    spec.stones.append(Stone(size=size, material=material, setting=setting, prongs=4,
+                             angle=angle, offset=round(offset, 2)))
+    return spec, ("stone", len(spec.stones) - 1)
+
+
+def edit_selected(spec, selected, angle, offset, size, material, setting, prongs):
+    spec = copy.deepcopy(spec)
+    if selected is None:
+        return spec
+    kind, i = selected
+    if kind == "stone" and i < len(spec.stones):
+        s = spec.stones[i]
+        s.angle, s.offset, s.size = float(angle), float(offset), float(size)
+        if material:
+            s.material = material
+        if prongs:
+            s.prongs = int(prongs)
+        if setting and setting != s.setting:
+            s.setting = setting
+            lo, hi = STONE_LIMITS[setting]
+            s.size = min(max(s.size, lo), hi)
+            if setting in ("prong", "bezel"):
+                s.offset = 0.0
+    elif kind == "hole" and i < len(spec.holes):
+        h = spec.holes[i]
+        h.angle, h.offset, h.radius = float(angle), float(offset), float(size)
+    return spec
+
+
+def delete_selected(spec, selected):
+    spec = copy.deepcopy(spec)
+    if selected is not None:
+        kind, i = selected
+        items = spec.stones if kind == "stone" else spec.holes
+        if i < len(items):
+            items.pop(i)
+    return spec, None
+
+
+def bad_elements(spec, issues):
+    out = set()
+    for issue in issues:
+        if issue.level == "error" and issue.where is not None:
+            h = bandmap.hit(spec, *issue.where)
+            if h:
+                out.add(h)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The interface
+# ---------------------------------------------------------------------------
+
+def build_ui():
+    import gradio as gr
+
+    def panel(spec, selected):
+        """Updates for the 'selected element' controls."""
+        hidden = gr.update(visible=False)
+        if selected is None:
+            return [gr.update(value="*Choose 'Select / move' and click a stone or hole on the band "
+                                    "map to change it.*"), gr.update(visible=False)] + \
+                [gr.update()] * 3 + [hidden] * 3
+        kind, i = selected
+        w = spec.width
+        if kind == "stone":
+            s = spec.stones[i]
+            lo, hi = STONE_LIMITS[s.setting]
+            head = s.setting in ("prong", "bezel")
+            return [gr.update(value=f"### Stone {i + 1} · {s.setting} setting"),
+                    gr.update(visible=True),
+                    gr.update(value=s.angle),
+                    gr.update(value=s.offset, minimum=-round(w / 2, 2), maximum=round(w / 2, 2),
+                              interactive=not head),
+                    gr.update(value=s.size, minimum=lo, maximum=hi, label="Stone size (mm)"),
+                    gr.update(value=s.material, visible=True),
+                    gr.update(value=s.setting if s.setting != "channel" else "flush", visible=True),
+                    gr.update(value=s.prongs, visible=s.setting == "prong")]
+        h = spec.holes[i]
+        return [gr.update(value=f"### Hole {i + 1}"), gr.update(visible=True),
+                gr.update(value=h.angle),
+                gr.update(value=h.offset, minimum=-round(w / 2, 2), maximum=round(w / 2, 2),
+                          interactive=True),
+                gr.update(value=h.radius, minimum=0.2, maximum=round(max(w / 2 - 0.4, 0.21), 2),
+                          label="Hole radius (mm)"),
+                hidden, hidden, hidden]
+
+    def refresh(spec, selected, weak, price):
+        try:
+            out = run(spec, PREVIEW_STEP, weak=weak, price_per_g=price or None)
+            res = out["result"]
+            img = bandmap.draw(spec, selected, getattr(res, "cross_sections", None),
+                               bad_elements(spec, res.issues))
+            main = [img, out["glb"], out["verdict"], out["issues"], out["price"], out["stats"],
+                    out["files"], out["recipe"]]
+        except (RingError, RecipeError, ValueError) as e:
+            img = bandmap.draw(spec, selected)
+            main = [img, None, "## ❌ This ring can't be built", problems_markdown(e), "", "", None,
+                    recipe.to_text(spec)]
+        return [spec, selected] + main + panel(spec, selected)
+
+    def ring_changed(spec, selected, weak, price, size, width, thickness, profile, metal, cast,
+                     pattern, depth, text, side):
+        spec = copy.deepcopy(spec)
+        spec.size, spec.width, spec.thickness = size, float(width), float(thickness)
+        spec.profile, spec.metal, spec.cast_in_place = profile, metal, bool(cast)
+        spec.patterns = [] if pattern == "none" else [Pattern(pattern, {"depth": float(depth)})]
+        spec.engravings = [Engraving(text.strip(), side, 0.3)] if text.strip() else []
+        return refresh(spec, selected, weak, price)
+
+    with gr.Blocks(title="RingForge") as ui:
+        gr.Markdown("# 💍 RingForge\nDesign a ring that can really be made: place stones and holes, "
+                    "and RingForge checks every change, in plain words, and estimates the price.")
+        spec_state = gr.State(DEFAULT)
+        sel_state = gr.State(None)
+        with gr.Tabs() as tabs:
+            with gr.Tab("Editor", id="editor"):
+                with gr.Row():
+                    with gr.Column(scale=5):
+                        with gr.Row():
+                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size, label="Ring size (호)")
+                            metal = gr.Dropdown(METAL_CHOICES, value=DEFAULT.metal, label="Metal")
+                            profile = gr.Radio(["flat", "rounded"], value="flat", label="Band shape")
+                        with gr.Row():
+                            width = gr.Slider(1.6, 8, DEFAULT.width, step=0.1, label="Band width (mm)")
+                            thickness = gr.Slider(1.2, 3, DEFAULT.thickness, step=0.05,
+                                                  label="Band thickness (mm)")
+                        tool = gr.Radio(TOOLS, value="Select / move", label="Click the band map to…")
+                        band = gr.Image(type="pil", interactive=False,
+                                        label="Band map: the band unrolled flat (left-right = around "
+                                              "the ring, up-down = across it)")
+                        sel_md = gr.Markdown()
+                        with gr.Group(visible=False) as sel_box:
+                            with gr.Row():
+                                sel_angle = gr.Slider(-180, 180, 0, step=1,
+                                                      label="Position around the ring (°, 0 = top)")
+                                sel_offset = gr.Slider(-1, 1, 0, step=0.05, label="Across the band (mm)")
+                            with gr.Row():
+                                sel_size = gr.Slider(0.2, 12, 1, step=0.1, label="Size (mm)")
+                                sel_setting = gr.Dropdown(["prong", "bezel", "flush"], label="Setting")
+                            with gr.Row():
+                                sel_material = gr.Dropdown(STONE_CHOICES, label="Stone")
+                                sel_prongs = gr.Radio([4, 6], label="Prongs")
+                            sel_delete = gr.Button("🗑 Delete", variant="stop", size="sm")
+                        with gr.Accordion("Surface and engraving", open=False):
+                            with gr.Row():
+                                pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi"],
+                                                      value="none", label="Texture")
+                                depth = gr.Slider(0.08, 0.6, 0.2, step=0.01, label="Texture depth (mm)")
+                            with gr.Row():
+                                text = gr.Textbox("", label="Engraving (press Enter; Korean works too)")
+                                side = gr.Radio(["inside", "outside"], value="inside", label="Side")
+                        cast = gr.Checkbox(False, label="Cast stones in place (cheaper; only "
+                                                        "heat-resistant stones, not in platinum)")
+                    with gr.Column(scale=5):
+                        verdict = gr.Markdown()
+                        view = gr.Model3D(label="3D preview (drag to rotate)", height=420,
+                                          clear_color=(0.96, 0.95, 0.93, 1.0),
+                                          camera_position=(30, 65, None))
+                        weak = gr.Checkbox(False, label="Colour the band by strength "
+                                                        "(green strong · yellow weakened · red weak)")
+                        with gr.Accordion("What to fix", open=True):
+                            issues_md = gr.Markdown()
+                        with gr.Accordion("Approximate price", open=True):
+                            price = gr.Number(0, label="Metal price per gram in ₩ (0 = market price "
+                                                       f"of {pricing.PRICE_DATE}; press Enter)")
+                            price_md = gr.Markdown()
+                        stats_md = gr.Markdown()
+                        files = gr.File(label="Downloads: metal STL, stones STL, .ring recipe",
+                                        file_count="multiple")
+                        recipe_out = gr.Code(label="This design as a recipe", language=None)
+
+                outs = [spec_state, sel_state, band, view, verdict, issues_md, price_md, stats_md,
+                        files, recipe_out, sel_md, sel_box, sel_angle, sel_offset, sel_size,
+                        sel_material, sel_setting, sel_prongs]
+                ring_inputs = [spec_state, sel_state, weak, price, size, width, thickness, profile,
+                               metal, cast, pattern, depth, text, side]
+                for c in (size, profile, metal, cast, pattern, side):
+                    c.input(ring_changed, ring_inputs, outs)
+                for c in (width, thickness, depth):
+                    c.release(ring_changed, ring_inputs, outs)
+                text.submit(ring_changed, ring_inputs, outs)
+                weak.input(refresh, [spec_state, sel_state, weak, price], outs)
+                price.submit(refresh, [spec_state, sel_state, weak, price], outs)
+
+                def on_click(spec, selected, tool_, weak_, price_, evt: gr.SelectData):
+                    x, y = evt.index
+                    spec2, sel2 = click(spec, selected, tool_, x, y)
+                    return refresh(spec2, sel2, weak_, price_)
+                band.select(on_click, [spec_state, sel_state, tool, weak, price], outs)
+
+                def on_edit(spec, selected, weak_, price_, a, o, s, m, st, p):
+                    return refresh(edit_selected(spec, selected, a, o, s, m, st, p), selected,
+                                   weak_, price_)
+                edit_inputs = [spec_state, sel_state, weak, price, sel_angle, sel_offset, sel_size,
+                               sel_material, sel_setting, sel_prongs]
+                for c in (sel_angle, sel_offset, sel_size):
+                    c.release(on_edit, edit_inputs, outs)
+                for c in (sel_material, sel_setting, sel_prongs):
+                    c.input(on_edit, edit_inputs, outs)
+
+                def on_delete(spec, selected, weak_, price_):
+                    spec2, sel2 = delete_selected(spec, selected)
+                    return refresh(spec2, sel2, weak_, price_)
+                sel_delete.click(on_delete, [spec_state, sel_state, weak, price], outs)
+                ui.load(refresh, [spec_state, sel_state, weak, price], outs)
+
+            def open_in_editor(text_, weak_, price_):
+                try:
+                    spec = recipe.parse(text_, check=False)
+                except RecipeError:
+                    return [gr.update()] * (len(outs) + 1)
+                return [gr.Tabs(selected="editor")] + refresh(spec, None, weak_, price_)
+
+            with gr.Tab("Recipe", id="recipe"):
+                with gr.Row():
+                    with gr.Column():
+                        pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Load an example")
+                        text_in = gr.Code(read_example("solitaire"), label=".ring recipe",
+                                          language=None, lines=12)
+                        q2 = gr.Radio(list(QUALITY), value="Preview (fast)", label="Quality")
+                        with gr.Row():
+                            go2 = gr.Button("Build recipe", variant="primary")
+                            to_editor = gr.Button("Open in the editor")
+                        gr.Markdown(recipe.__doc__.split("Grammar")[1].split("How it")[0]
+                                    .replace("(one command per line; # starts a comment):",
+                                             "**Grammar** (one command per line, `#` starts a comment):"))
+                    with gr.Column():
+                        verdict2 = gr.Markdown()
+                        view2 = gr.Model3D(label="3D preview", height=420,
+                                           clear_color=(0.96, 0.95, 0.93, 1.0),
+                                           camera_position=(30, 65, None))
+                        issues2 = gr.Markdown()
+                        stats2 = gr.Markdown()
+                        files2 = gr.File(label="Downloads", file_count="multiple")
+
+                def from_recipe(text_, quality):
+                    try:
+                        out = run(recipe.parse(text_), QUALITY[quality])
+                        return out["verdict"], out["glb"], out["issues"], out["stats"], out["files"]
+                    except (RingError, RecipeError, ValueError) as e:
+                        return "## ❌ This recipe can't be built", None, problems_markdown(e), "", None
+                pick.change(read_example, pick, text_in)
+                go2.click(from_recipe, [text_in, q2], [verdict2, view2, issues2, stats2, files2])
+                to_editor.click(open_in_editor, [text_in, weak, price], [tabs] + outs)
+
+            with gr.Tab("Merge & evolve", id="merge"):
+                child_texts = gr.State([])
+                with gr.Row():
+                    with gr.Column():
+                        a_pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Parent A")
+                        a_text = gr.Code(read_example("solitaire"), language=None, lines=7)
+                    with gr.Column():
+                        b_pick = gr.Dropdown(list(EXAMPLES), value="hammered", label="Parent B")
+                        b_text = gr.Code(read_example("hammered"), language=None, lines=7)
+                a_pick.change(read_example, a_pick, a_text)
+                b_pick.change(read_example, b_pick, b_text)
+                with gr.Row():
+                    b_union = gr.Button("Union: A's ring + all patterns")
+                    b_morph = gr.Button("Morph: A's pattern into B's")
+                    b_breed = gr.Button("Breed 6 children", variant="primary")
+                msg = gr.Markdown()
+                gallery = gr.Gallery(label="Results", columns=6, height=300, allow_preview=False)
+                chosen = gr.Code(label="Chosen design", language=None, lines=7)
+                with gr.Row():
+                    use_a = gr.Button("Use as parent A")
+                    use_b = gr.Button("Use as parent B")
+                    chosen_to_editor = gr.Button("Open in the editor", variant="primary")
+
+                def do_merge(mode, a_t, b_t):
+                    try:
+                        a, b = recipe.parse(a_t), recipe.parse(b_t)
+                        if mode == "union":
+                            kids = [merge.union(a, b)]
+                        elif mode == "morph":
+                            kids = [merge.morph(a, b)]
+                        else:
+                            kids = merge.breed(a, b, n=6)
+                    except (RingError, RecipeError, ValueError) as e:
+                        return [], problems_markdown(e), []
+                    pics = []
+                    for i, k in enumerate(kids):
+                        r = build(k, step=0.16, inspect=False)
+                        img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256)
+                        label = f"#{i + 1} · {k.width:g}×{k.thickness:g} mm · {METALS[k.metal]['name']}"
+                        if k.stones:
+                            label += f" · {k.stones[0].size:g} mm {k.stones[0].setting}"
+                        pics.append((img, label))
+                    texts = [recipe.to_text(k, title=f"child {i + 1}") for i, k in enumerate(kids)]
+                    return pics, (f"**{len(kids)} design(s).** Click one to see its recipe, then use "
+                                  "it as a parent or open it in the editor."), texts
+
+                for button, mode in ((b_union, "union"), (b_morph, "morph"), (b_breed, "breed")):
+                    button.click(lambda a, b, m=mode: do_merge(m, a, b), [a_text, b_text],
+                                 [gallery, msg, child_texts])
+
+                def select(texts, evt: gr.SelectData):
+                    return texts[evt.index] if texts else ""
+                gallery.select(select, child_texts, chosen)
+                use_a.click(lambda t: t, chosen, a_text)
+                use_b.click(lambda t: t, chosen, b_text)
+                chosen_to_editor.click(open_in_editor, [chosen, weak, price], [tabs] + outs)
+
+            with gr.Tab("How it works", id="how"):
+                with open(os.path.join(HERE, "docs", "how_it_works.md"), encoding="utf-8") as fh:
+                    gr.Markdown(fh.read())
+    return ui
 
 
 if __name__ == "__main__":
