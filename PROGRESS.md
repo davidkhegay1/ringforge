@@ -1,90 +1,53 @@
 # RingForge progress
 
-_Last updated: Nov 9, 2026_
+_Last updated: Dec 4, 2026_
 
-## Current stage
+## Status
 
-**Stage 1 in progress** (SDF engine with gems). Stage 0 is done.
+**Feature-complete for submission** (deadline Dec 6, 2026 23:59; planned Dec 5).
 
-### Stage 1 steps
-
-| Step | Work | Status |
+| Part | Files | Status |
 |---|---|---|
-| 1.1 | SDF primitives (sphere, band, capsule, cylinder) and operations (union, intersect, subtract, smooth union); grid sampling and grid volume estimate (`ringforge/sdf.py`, `ringforge/grid.py`) | done Nov 9 (PR) |
-| 1.2 | Own marching cubes (scikit-image as test reference) | next |
-| 1.3 | Mesh checks: signed volume, watertight edge check, binary STL writer | |
-| 1.4 | Round brilliant gem polyhedron, carat estimate, seat cutter | |
-| 1.5 | Settings: prong (positions from stone size), bezel, channel | |
-| 1.6 | Ring sizes (US / KR / JP / mm) and metals (weight, cost) | |
-| 1.7 | Stage review (geometry-verifier, code-reviewer), fixes | |
+| SDF primitives and operations | `ringforge/sdf.py` | done (Nov 9, PR #1) |
+| Grid sampling, near-surface sampling | `ringforge/grid.py` | done Dec 4 |
+| Marching tetrahedra (own mesher) | `ringforge/marching.py` | done Dec 4 |
+| Mesh checks, STL / GLB writers | `ringforge/mesh.py` | done Dec 4 |
+| Gems (round brilliant, carat) | `ringforge/gems.py` | done Dec 4 |
+| Settings: prong 4/6, bezel, channel | `ringforge/settings.py` | done Dec 4 |
+| Patterns, morph, engraving, pierced | `ringforge/patterns.py` | done Dec 4 |
+| Sizes (US / KR / JP / mm), metals | `ringforge/sizes.py` | done Dec 4 |
+| Builder and manufacturing rules | `ringforge/ring.py` | done Dec 4 |
+| `.ring` recipe language | `ringforge/recipe.py`, `examples/` | done Dec 4 |
+| Merge: union, morph, breed | `ringforge/merge.py` | done Dec 4 |
+| Thumbnail renderer | `ringforge/render.py` | done Dec 4 |
+| Web app, command line | `app.py`, `ringforge/__main__.py` | done Dec 4 |
+| Tests (91), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 4 |
+| README with images and GIF | `README.md`, `docs/` | done Dec 4 |
 
-## Plan (revised Nov 9)
+## Not done (from proposal v2)
 
-The professor approved the idea on Nov 9 and asked for gemstone support. The engine moves
-from height maps to signed distance fields (SDF), which handle stones, prongs and
-through-holes. Feature freeze moved from Nov 22 to Nov 26. Also added on Nov 9: the
-**AI merge assistant** (David's request). The full plan is in
-`docs/proposal/RingForge_Proposal_v2.pdf`.
+Photo-merge analyzer, AI merge assistant, thickness heatmap, ring size from photo. Listed
+under "Limitations and future work" in the README. Optional extras if time remains before
+submission: thickness heatmap, AI merge assistant (both would only need to plug into the
+existing recipe / builder).
 
-| Stage | Dates | Work | Status |
-|---|---|---|---|
-| 0 | Nov 9 – 10 | Repo, CLAUDE.md, agents, LICENSE, README skeleton, .gitignore, CI | done Nov 9 |
-| 1 | Nov 10 – 13 | SDF engine, own marching cubes, gems (round brilliant), settings (prong, bezel, channel), sizes and metals, STL writer, tests | |
-| 2 | Nov 14 – 17 | Patterns on SDF (grooves, hammered, Voronoi, text, image relief), `.ring` recipe language, merge / evolve (union, morph, breed) | |
-| 3 | Nov 18 – 21 | Web UI with 3D preview, fast preview (coarse grid / octree), thickness heatmap | |
-| 4 | Nov 22 – 26 | Photo merge analyzer (band + stone detection), AI merge assistant. **Feature freeze Nov 26** | |
-| 5 | Nov 27 – Dec 5 | Bug fixes, README with GIFs and benchmarks, real ring photo. **Submit Dec 5** | |
-
-### AI merge assistant (Stage 4)
-
-The user writes how two designs should be merged ("stone from A, hammered band from B,
-2 mm wide"). The AI (Claude API) gets the recipe grammar, recipe A, recipe B and the
-instruction, and must reply with a recipe only. The recipe parser validates syntax and
-manufacturing rules; on an error, the message goes back to the AI (at most 2 retries).
-The user sees the merged recipe and the changes vs. A and B, and can edit it before
-building. Without `ANTHROPIC_API_KEY` the assistant is hidden; manual merge still works.
-Targets: ≥ 90 % of 20 test instructions give a valid ring within 2 retries; 0 invalid
-recipes reach the engine. Tests must not call the real API (use a fake model).
-
-Only if time: couple rings, ring size from photo. Cut: AR try-on, mesh optimizer.
-
-## David's tasks
-
-- [x] Connect GitHub to Claude, create the `ringforge` repo (Nov 9)
-- [x] Create the Claude Project "RingForge" with the proposal and instructions (Nov 9)
-- [ ] Collect 20–30 ring photos (own or freely licensed; not committed to the repo) (by Nov 20)
-- [ ] Order a resin 3D print of a RingForge solitaire (by Nov 21)
-- [ ] Create a Claude API key in the Claude Console for the AI features; keep it in `.env`, never commit it (by Nov 21)
-- [ ] Record demo GIFs (Nov 27 – Dec 3)
-
-## Known numbers (from prototypes in `prototypes/`)
+## Known numbers
 
 | Check | Value |
 |---|---|
-| Height-map engine, flat band US 7, 4 × 1.5 mm, N = 720 | 354.74 mm³ (exact 354.74), error 0.0013 % |
-| SDF + marching cubes, rounded band 2.3 × 1.7 mm, 0.07 mm grid | −0.076 % vs exact 230.42 mm³ |
-| Same band, 0.035 mm grid | −0.020 % |
-| Stage 1.1: same band, grid volume estimate Σ clamp(0.5 − d/s, 0, 1)·s³ | +0.149 % (0.14 mm), +0.026 % (0.07 mm), +0.007 % (0.035 mm) |
-| Stage 1.1: same band, naive inside-point count | +2.89 % / +0.49 % / −0.82 % (jumps with grid alignment) |
-| Solitaire, 6.5 mm stone, 6 prongs | metal 248.4 mm³ (3.88 g 18k), stone 1.04 ct (industry formula 1.02 ct), 33 s |
-| Bezel + pierced band, 5 mm stone | metal 300.4 mm³ (4.69 g 18k), 19 s |
-| Channel, 9 × 2 mm stones | metal 360.0 mm³ (5.62 g 18k), 49 s |
-
-All prototype meshes were watertight. Prototype used scikit-image's marching cubes; Stage 1
-replaces it with our own and keeps scikit-image as a test reference.
-
-## Open problems
-
-- SDF generation is slow (19–49 s). Plan: coarse preview grid + octree / narrow band.
-- Marching cubes slightly rounds sharp metal edges (stones stay exact). Stretch: dual contouring.
-- Prong positions in the prototype were hand-tuned; Stage 1 computes them from stone size.
-- Patterns (height maps) on top of the SDF band are not tested yet.
-- Grid sampling evaluates every point; 0.035 mm band grid (81 × 607 × 607 = 30 M points)
-  takes 1.5 s for the plain band. Gems with many planes will be slower (octree later).
+| Plain US 7 band 2.3 x 1.7 mm, 0.07 mm grid | 230.27 mm³ vs exact 230.42 (−0.065 %); scikit-image −0.076 % |
+| 6-prong solitaire, 6.5 mm stone, 0.08 mm grid | 249.3 mm³, 3.88 g 18k, 1.04 ct, 730k triangles, watertight |
+| Near-surface sampling speed-up (solitaire) | 3.7x (15.5 s -> 4.1 s), identical signs everywhere |
+| All 7 examples | watertight, 1.5-6.4 s each |
 
 ## Decisions log
 
-- Oct 28: idea chosen (RingForge), proposal written.
-- Nov 9: professor approved; asked for gem support → engine switched to SDF + marching cubes.
-- Nov 9: added the AI merge assistant (Stage 4); merge / evolve moved to Stage 2 to balance
-  the stages; proposal v2 written (`docs/proposal/`).
+- Oct 28: idea chosen (RingForge), proposal v1.
+- Nov 9: professor approved; asked for gem support -> engine switched to SDF; proposal v2
+  (with AI merge assistant).
+- Nov 9 - Dec 3: no work (only Stage 1.1 in PR #1).
+- Dec 4: scope cut to a complete core for the deadline (photo merge, AI assistant,
+  thickness heatmap, size from photo moved to future work). Mesher is marching
+  tetrahedra (16 cases, no ambiguity, watertight by construction) instead of classic
+  marching cubes. Korean sizes use the KS new gauge (= JIS): 14호 = 17.33 mm = US 7.
+  Outside engraving runs the other way round from inside engraving so neither is mirrored.

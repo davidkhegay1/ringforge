@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>body{margin:0;background:#f4f2ee;font-family:sans-serif}#g{display:grid;grid-template-columns:repeat(4,300px)}
+.c{position:relative}.c span{position:absolute;bottom:6px;left:0;right:0;text-align:center;font-size:14px;color:#333}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body><div id="g"></div>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const params=new URLSearchParams(location.search);
+const items=JSON.parse(params.get('items'));   // [[file,label,[cx,cy,cz],[lx,ly,lz]],...]
+const size=+(params.get('size')||300);
+document.getElementById('g').style.gridTemplateColumns=`repeat(${params.get('cols')||4},${size}px)`;
+const loader=new GLTFLoader();
+let done=0;
+for(const [file,label,cp,look,up] of items){
+  const div=document.createElement('div');div.className='c';document.getElementById('g').appendChild(div);
+  const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.setSize(size,size);r.setClearColor(0xf4f2ee);
+  r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.5;div.appendChild(r.domElement);
+  if(label){const sp=document.createElement('span');sp.textContent=label;div.appendChild(sp);}
+  const scene=new THREE.Scene();const pm=new THREE.PMREMGenerator(r);
+  scene.environment=pm.fromScene(new RoomEnvironment(),0.04).texture;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x888888,1.0));
+  for(const p of [[-20,40,30],[-40,10,-20],[10,-5,40]]){const dl=new THREE.DirectionalLight(0xffffff,1.1);dl.position.set(...p);scene.add(dl);}
+  const gltf=await new Promise(res=>loader.load(file,res));
+  gltf.scene.traverse(o=>{ if(o.isMesh && o.material.metalness<0.5){
+      o.material=new THREE.MeshPhysicalMaterial({color:0xeaf2ff,metalness:0.05,roughness:0.0,transmission:0.55,ior:2.42,thickness:1.5,clearcoat:1,flatShading:true,envMapIntensity:3.2});}});
+  scene.add(gltf.scene);
+  // glTF is y-up: our (x,y,z) -> (x, z, -y)
+  const cam=new THREE.PerspectiveCamera(28,1,0.5,500);if(up)cam.up.set(...up);cam.position.set(...cp);cam.lookAt(...look);
+  r.render(scene,cam);r.render(scene,cam);done++;if(done===items.length)document.title='READY';
+}
+</script></body></html>

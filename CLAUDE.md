@@ -36,7 +36,8 @@ Deadline: Dec 6, 2026 23:59 (planned submission Dec 5). License: MIT.
 - Python 3.10+. Units are millimetres everywhere. Coordinates: finger axis = x, ring
   circle in the y-z plane, top of the ring (where the stone sits) at +z.
 - Engine: signed distance fields (negative inside, positive outside), combined with
-  min / max / smooth-min, turned into triangles with our own marching cubes.
+  min / max / smooth-min, turned into triangles with our own marching tetrahedra
+  (`ringforge/marching.py`, a marching-cubes variant).
   Gemstones are exact convex polyhedra and are exported separately from the metal.
 - Every exported metal mesh must be watertight with positive volume (tested).
 - Layout: `ringforge/` (package), `tests/`, `benchmarks/`, `docs/` (images, GIFs),
@@ -45,7 +46,7 @@ Deadline: Dec 6, 2026 23:59 (planned submission Dec 5). License: MIT.
 
 ## Own code vs. libraries
 
-- Written in this repo: SDF primitives and operations, marching cubes, gem polyhedra and
+- Written in this repo: SDF primitives and operations, marching tetrahedra, gem polyhedra and
   seat cutters, settings, mesh checks, volume, STL writer, patterns, recipe language,
   merge / evolve, photo analyzer, AI merge assistant (prompt, validate-and-retry loop,
   change view), thickness analysis.
