@@ -9,3 +9,4 @@ venv/
 uploads/
 user_photos/
 .DS_Store
+out/
