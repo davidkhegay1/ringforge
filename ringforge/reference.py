@@ -19,8 +19,9 @@ Two ways to read a photo of a ring (for example one saved from Pinterest):
   Claude (with your own API key: "bring your own key")
       The photo is sent to Claude with the recipe grammar and the manufacturing limits.
       Claude answers with a short description and a .ring recipe. Every answer goes
-      through the same recipe parser and rule checks as a hand-written recipe; if it
-      fails, the errors are sent back and Claude gets up to 2 more tries. If it still
+      through the recipe parser, ring.validate and the error-level design rules of
+      checks.rules (too close, cast-in-place problems); if it fails, the errors are sent
+      back and Claude gets up to 2 more tries. If it still
       fails, the built-in analysis is used. The key is only used for these requests: it is
       never written to disk, to a recipe or to a log.
 
@@ -38,7 +39,7 @@ import re
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
-from . import recipe
+from . import checks, recipe
 from .recipe import RecipeError
 from .ring import PATTERN_DEFAULTS, STONE_LIMITS, Pattern, RingSpec, Stone
 from .sizes import METALS
@@ -52,17 +53,21 @@ MAX_TRIES = 3
 # API key (bring your own key)
 # ---------------------------------------------------------------------------
 
+def dotenv_paths():
+    """Where a .env file with the key may be: next to app.py (the repository root)."""
+    return [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")]
+
+
 def find_key(typed=""):
-    """The key typed in the app, else ANTHROPIC_API_KEY, else that line in a .env file.
+    """The key typed in the app, else ANTHROPIC_API_KEY, else that line in the .env file.
 
     Returns (key or None, where it came from). Nothing is stored.
     """
     if typed and typed.strip():
         return typed.strip(), "typed in the app"
-    if os.environ.get("ANTHROPIC_API_KEY"):
+    if os.environ.get("ANTHROPIC_API_KEY", "").strip():
         return os.environ["ANTHROPIC_API_KEY"].strip(), "ANTHROPIC_API_KEY"
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    for path in (os.path.join(os.getcwd(), ".env"), os.path.join(here, ".env")):
+    for path in dotenv_paths():
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 for line in fh:
@@ -70,6 +75,20 @@ def find_key(typed=""):
                     if name.strip() == "ANTHROPIC_API_KEY" and value.strip():
                         return value.strip().strip('"').strip("'"), ".env file"
     return None, None
+
+
+def describe_error(e):
+    """A short, safe description of an exception for the user (never contains the key)."""
+    name = type(e).__name__
+    if type(e).__module__.startswith("anthropic"):
+        status = getattr(e, "status_code", None)
+        hint = {401: "the key is not valid", 403: "the key may not access this model",
+                404: f"model {MODEL!r} was not found (set RINGFORGE_MODEL)",
+                429: "rate or spend limit reached", 529: "Claude is overloaded, try later"}
+        return f"Claude API error {status or ''} {name}: {hint.get(status, 'see the message')}".strip()
+    if name in ("APIConnectionError", "ConnectionError", "TimeoutError"):
+        return f"Claude could not be reached ({name}); check the internet connection"
+    return f"unexpected error ({name})"
 
 
 def make_client(key):
@@ -214,7 +233,8 @@ def analyse_builtin(img):
     coloured = None
     vivid = mask & (sat > 0.45) & (val > 0.25)
     for (lo, hi), name in COLOURED:
-        part = biggest_blob(vivid & (hue >= lo) & (hue < hi))
+        # compact patches only: a saturated colour all along the band is metal (rose gold)
+        part = compact_blob(vivid & (hue >= lo) & (hue < hi), box_w)
         if part.sum() > 0.02 * mask.sum():
             coloured = (name, part)
             break
@@ -284,7 +304,7 @@ def analyse_builtin(img):
 
 def grammar_help():
     """The rules Claude must follow, built from the same tables the parser uses."""
-    grammar = recipe.__doc__.split("Grammar")[1].split("How it")[0]
+    grammar = recipe.GRAMMAR.split("Grammar", 1)[1]
     limits = ", ".join(f"{k} {lo:g}-{hi:g} mm" for k, (lo, hi) in STONE_LIMITS.items())
     patterns = "; ".join(f"{k}: {', '.join(f'{a}={b}' for a, b in v.items())}"
                          for k, v in PATTERN_DEFAULTS.items())
@@ -332,9 +352,13 @@ def ask_for_recipe(client, content, system, model=MODEL, tries=MAX_TRIES):
         text = _answer_text(response)
         try:
             spec = recipe.parse(extract_recipe(text))
-            return spec, text, attempt
+            problems = [f"rule: {i.title}. {i.why}" for i in checks.rules(spec)
+                        if i.level == "error"]
+            if not problems:
+                return spec, text, attempt
         except (RecipeError, ValueError) as e:
             problems = getattr(e, "problems", [str(e)])
+        if problems:
             messages += [{"role": "assistant", "content": text},
                          {"role": "user", "content": "The recipe failed these checks:\n- "
                           + "\n- ".join(problems)
@@ -378,8 +402,8 @@ def analyse(img, key=None, client=None):
                           + "), so this is the built-in analysis."] + notes, "built-in"
         except Exception as e:          # network, invalid key, rate limit, ...
             spec, notes = analyse_builtin(img)
-            return spec, [f"⚠️ Claude could not be reached ({type(e).__name__}); this is the "
-                          "built-in analysis."] + notes, "built-in"
+            return spec, [f"⚠️ {describe_error(e)}; this is the built-in analysis."] + notes, \
+                "built-in"
     spec, notes = analyse_builtin(img)
     return spec, notes, "built-in"
 

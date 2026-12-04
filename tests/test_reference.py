@@ -163,9 +163,7 @@ def test_no_key_means_builtin(monkeypatch, tmp_path):
 
 
 def test_where_the_key_comes_from(monkeypatch, tmp_path):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(reference.os.path, "dirname", lambda p: str(tmp_path))
+    monkeypatch.setattr(reference, "dotenv_paths", lambda: [str(tmp_path / ".env")])
     assert reference.find_key("") == (None, None)
     (tmp_path / ".env").write_text('ANTHROPIC_API_KEY="sk-test-env-file"\n')
     assert reference.find_key("") == ("sk-test-env-file", ".env file")
@@ -223,3 +221,30 @@ def test_key_status_never_shows_the_key(monkeypatch, tmp_path):
     assert "built-in" in app.key_status("")
     status = app.key_status("sk-ant-secret-123")
     assert "Claude" in status and "secret" not in status
+
+
+def test_answers_that_break_a_design_rule_are_sent_back():
+    two_heads = """```ring
+ring size=13호 width=2.5 thickness=1.8
+metal gold14k
+stone size=6 material=lab_diamond setting=prong
+stone size=6 material=lab_diamond setting=prong angle=5
+```"""
+    client = FakeClient(two_heads, GOOD)
+    spec, notes, mode = reference.analyse(ring_photo(), client=client)
+    assert mode == "claude" and "try 2" in notes[-1]
+    assert "too close" in client.requests[1]["messages"][2]["content"]
+
+
+def test_api_errors_are_described_without_the_key():
+    class NotFound(Exception):
+        status_code = 404
+    NotFound.__module__ = "anthropic._exceptions"
+    text = reference.describe_error(NotFound("sk-ant-secret"))
+    assert "404" in text and "model" in text and "secret" not in text
+    assert "unexpected" in reference.describe_error(TypeError("x"))
+
+
+def test_a_rose_gold_band_is_not_a_ruby():
+    spec, _ = reference.analyse_builtin(ring_photo((205, 95, 80)))
+    assert spec.stones == []
