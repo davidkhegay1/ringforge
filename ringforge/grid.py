@@ -72,6 +72,56 @@ def sample(f, lo, hi, step, chunk=8):
     return Grid(values=values, origin=lo.copy(), step=float(step))
 
 
+def sample_sparse(f, lo, hi, step, block=8, margin=0.6, batch=256):
+    """Like `sample`, but only evaluates f near the surface (much faster for rings).
+
+    Idea: a ring is a thin shell, and most of its bounding box is far from any surface.
+
+    1. Cut the grid into blocks of block x block x block points
+       (8 x 8 x 8 = 512 points, a cube of side 8 * step).
+    2. Evaluate f once at each block's centre.
+    3. A true distance changes by at most 1 mm per mm moved. So if
+       |f(centre)| > half the block diagonal + margin, the surface cannot be inside
+       the block: every point there has the centre's sign. Fill the block with the
+       centre value and skip it.
+    4. Evaluate f properly only in the remaining blocks.
+
+    `margin` (mm) covers shapes whose value is not an exact distance (smooth unions,
+    surface patterns, gem planes); it must be at least the deepest pattern.
+
+    Example (6-prong solitaire, step 0.07 mm): about 15 million grid points, but only
+    the blocks near the metal surface are evaluated.
+
+    Returns (Grid, fraction of blocks evaluated).
+    """
+    lo = np.asarray(lo, float)
+    hi = np.asarray(hi, float)
+    counts = [len(axis_points(lo[a], hi[a], step)) for a in range(3)]
+    nb = [int(np.ceil(c / block)) for c in counts]                  # blocks per axis
+    shape = tuple(n * block for n in nb)                             # padded grid
+    values = np.empty(shape, np.float32)
+    view = values.reshape(nb[0], block, nb[1], block, nb[2], block).transpose(0, 2, 4, 1, 3, 5)
+
+    # Block centres
+    side = block * step
+    centres = [lo[a] + side * np.arange(nb[a]) + (block - 1) * step / 2 for a in range(3)]
+    C = np.stack(np.meshgrid(*centres, indexing="ij"), axis=-1)      # (bx, by, bz, 3)
+    dc = np.asarray(f(C), np.float32)
+    half_diag = np.sqrt(3) * (block - 1) * step / 2
+    active = np.abs(dc) <= half_diag + margin
+    view[~active] = dc[~active][:, None, None, None]
+
+    offsets = np.arange(block) * step
+    O = np.stack(np.meshgrid(offsets, offsets, offsets, indexing="ij"), axis=-1)  # (B,B,B,3)
+    ids = np.argwhere(active)
+    for s in range(0, len(ids), batch):
+        b = ids[s:s + batch]
+        corner = lo + b * side                                       # (n, 3)
+        P = corner[:, None, None, None, :] + O[None]                 # (n, B, B, B, 3)
+        view[b[:, 0], b[:, 1], b[:, 2]] = f(P)
+    return Grid(values=values, origin=lo.copy(), step=float(step)), len(ids) / active.size
+
+
 def count_volume(grid):
     """Naive volume (mm^3): number of inside points (value < 0) times step^3.
 
