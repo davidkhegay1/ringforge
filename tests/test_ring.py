@@ -36,8 +36,8 @@ def test_gem_size_limits():
 # --- sizes ----------------------------------------------------------------
 
 @pytest.mark.parametrize("text, d", [
-    ("US7", 17.3196), ("us 7.5", 17.7260), ("JP14", 17.3333), ("KR14", 57 / math.pi),
-    ("14호", 57 / math.pi), ("17.3mm", 17.3), ("c54", 54 / math.pi)])
+    ("US7", 17.3196), ("us 7.5", 17.7260), ("JP14", 17.3333), ("KR14", 17.3333),
+    ("14호", 17.3333), ("KR13", 17.0), ("17.3mm", 17.3), ("c54", 54 / math.pi)])
 def test_parse_size(text, d):
     assert parse_size(text) == pytest.approx(d, abs=1e-3)
 

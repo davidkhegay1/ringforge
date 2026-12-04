@@ -5,10 +5,11 @@ into it:
 
     US / Canada   d = 11.63 + 0.8128 * size          US 7   -> 17.32 mm
                   (one whole size = 0.032 in = 0.8128 mm of diameter)
-    Korea (호)    circumference = size + 43 mm        14호   -> 57 mm -> d = 18.14 mm
-                  (common Korean shop chart: 1호 = 44 mm; brands differ slightly)
-    Japan (JIS)   d = 13.0 + (size - 1) / 3           JP 14  -> 17.33 mm
-                  (JIS S 4700: No. 1 = 13.0 mm, steps of 1/3 mm)
+    Korea (호)    d = 13.0 + (size - 1) / 3           14호   -> 17.33 mm (= US 7)
+    Japan (JIS)   the same formula                    JP 14  -> 17.33 mm
+                  (Korean KS "new gauge" = Japanese JIS S 4700: No. 1 = 13.0 mm,
+                  +1/3 mm per size. Some Korean shops instead list a loosely measured
+                  finger circumference, about 43 mm + size, which is not the ring's size.)
     mm            "17.3mm" = inner diameter, "c54" = inner circumference 54 mm
 
 Sources are listed in the README References.
@@ -30,7 +31,7 @@ def us_to_diameter(size):
 
 
 def kr_to_diameter(size):
-    return (size + 43.0) / math.pi
+    return jp_to_diameter(size)          # KS new gauge = JIS S 4700
 
 
 def jp_to_diameter(size):
@@ -69,7 +70,7 @@ def describe_size(d):
     """All systems for one inner diameter, e.g. for the app's info panel."""
     c = math.pi * d
     return {"diameter_mm": d, "circumference_mm": c,
-            "us": (d - 11.63) / 0.8128, "kr": c - 43.0, "jp": (d - 13.0) * 3 + 1}
+            "us": (d - 11.63) / 0.8128, "kr": (d - 13.0) * 3 + 1, "jp": (d - 13.0) * 3 + 1}
 
 
 def metal_weight(volume_mm3, metal):
