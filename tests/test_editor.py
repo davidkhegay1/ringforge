@@ -88,3 +88,49 @@ def test_errors_are_marked_on_the_map():
     result = build(spec, step=0.2)
     bad = app.bad_elements(spec, result.issues)
     assert bad and bad <= {("stone", 0), ("hole", 0)}
+
+
+def test_flush_stone_never_breaks_the_thickness_rule():
+    from ringforge.ring import validate
+    for t in (1.25, 1.3, 1.33, 1.4):
+        spec = RingSpec(size="13호", width=2.3, thickness=t, metal="gold14k")
+        spec, _ = app.click(spec, None, "Add flush stone", *bandmap.to_px(spec, 40, 0))
+        validate(spec)                                 # must not raise
+
+
+def test_editing_a_channel_row_keeps_it_a_channel():
+    spec = plain()
+    spec.width, spec.thickness = 3.0, 1.9
+    spec.stones = [Stone(1.8, "lab_diamond", "channel", count=9)]
+    spec = app.edit_selected(spec, ("stone", 0), 10, 0, 1.8, "lab_diamond", "channel", 4)
+    assert spec.stones[0].setting == "channel" and spec.stones[0].count == 9
+
+
+def test_a_channel_row_can_be_clicked_on_any_stone():
+    spec = plain()
+    spec.width, spec.thickness = 3.0, 1.9
+    spec.stones = [Stone(1.8, "lab_diamond", "channel", count=9)]
+    assert bandmap.hit(spec, 0, 0) == ("stone", 0)
+    assert bandmap.hit(spec, 35, 0) == ("stone", 0)    # the 4th stone to the right
+    assert bandmap.hit(spec, 90, 0) is None
+
+
+def test_not_a_number_is_rejected():
+    from ringforge import recipe
+    from ringforge.recipe import RecipeError
+    for bad in ("hole radius=0.5 offset=nan", "metal gold14k price=inf"):
+        with pytest.raises(RecipeError):
+            recipe.parse("ring size=13호 width=3 thickness=1.8\n" + bad)
+    spec = plain()
+    spec.holes = [app.Hole(0.5, angle=float("nan"))]
+    with pytest.raises(app.RingError):
+        build(spec, step=0.2)
+
+
+def test_finger_sizes_outside_1_to_30_are_measuring_mistakes():
+    from ringforge import finger
+    with pytest.raises(ValueError, match="1-30"):
+        finger.from_thread(80)
+    with pytest.raises(ValueError, match="1-30"):
+        finger.from_thread(36)
+    assert finger.from_thread(71)["kr"] == 30

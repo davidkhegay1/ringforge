@@ -73,10 +73,16 @@ def elements(spec):
 
 
 def hit(spec, angle, offset):
-    """The element under a click, as ("stone" | "hole", index), or None."""
+    """The element under a click, as ("stone" | "hole", index), or None.
+
+    A channel row counts as hit on any of its stones, not only the middle one.
+    """
+    from .checks import _positions
     Ro = _geometry(spec)["Ro"]
     best, best_d = None, None
-    for kind, i, a, o, rad, _ in elements(spec):
+    places = [(kind, i - 1, a, o, rad) for kind, i, a, o, rad, _ in _positions(spec, Ro)
+              if kind in ("stone", "hole")]
+    for kind, i, a, o, rad in places:
         arc = np.radians((angle - a + 180) % 360 - 180) * Ro
         d = np.hypot(arc, offset - o)
         if d <= max(rad, 0.8) and (best_d is None or d < best_d):

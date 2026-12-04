@@ -15,6 +15,7 @@ Tabs
 """
 import copy
 import glob
+import math
 import os
 import shutil
 import sys
@@ -38,6 +39,7 @@ EXAMPLES = {os.path.splitext(os.path.basename(p))[0]: p
 PREVIEW_STEP = 0.14
 QUALITY = {"Preview (fast)": 0.14, "Normal": 0.1, "Fine (for printing)": 0.07}
 KR_SIZES = [f"{n}호" for n in range(1, 31)]
+FROM_RECIPE = "from the recipe"
 METAL_CHOICES = [(v["name"], k) for k, v in METALS.items()]
 STONE_CHOICES = [(v["name"], k) for k, v in STONES.items()]
 TOOLS = ["Select / move", "Add stone in prongs", "Add stone in a bezel",
@@ -138,7 +140,8 @@ def click(spec, selected, tool, x_px, y_px):
         return spec, ("hole", len(spec.holes) - 1)
     setting, size = NEW_STONE[tool]
     if setting == "flush":
-        size = round(min(size, spec.width - 0.8, (spec.thickness - 0.4) / 0.61), 1)
+        # round DOWN to 0.1 mm: rounding up could break the thickness rule again
+        size = math.floor(min(size, spec.width - 0.8, (spec.thickness - 0.4) / 0.61) * 10 + 1e-6) / 10
         size = max(size, 1.2)
         room = max(spec.width / 2 - 0.4 - size / 2, 0.0)
         offset = max(min(offset, room), -room)
@@ -301,7 +304,7 @@ def ai_mix(text_a, text_b, instruction, typed_key, client=None):
     except (RingError, RecipeError, ValueError) as e:
         return [], problems_markdown(e), []
     except Exception as e:             # network, invalid key, rate limit
-        return [], f"❌ Claude could not be reached ({type(e).__name__}). Check the key.", []
+        return [], f"❌ {reference.describe_error(e)}.", []
     rows = "\n".join(f"| {src} | `{line}` |" for src, line in reference.changes(spec, a, b))
     msg = (f"**AI mix** (accepted on try {attempts}):\n\n{why}\n\n| from | recipe line |\n"
            f"|---|---|\n{rows}")
@@ -335,7 +338,7 @@ def build_ui():
                               interactive=not head),
                     gr.update(value=s.size, minimum=lo, maximum=hi, label="Stone size (mm)"),
                     gr.update(value=s.material, visible=True),
-                    gr.update(value=s.setting if s.setting != "channel" else "flush", visible=True),
+                    gr.update(value=s.setting, visible=True),
                     gr.update(value=s.prongs, visible=s.setting == "prong")]
         h = spec.holes[i]
         return [gr.update(value=f"### Hole {i + 1}"), gr.update(visible=True),
@@ -348,7 +351,9 @@ def build_ui():
 
     def refresh(spec, selected, weak, price):
         try:
-            out = run(spec, PREVIEW_STEP, weak=weak, price_per_g=price or None)
+            # 0, empty or negative = market price
+            out = run(spec, PREVIEW_STEP, weak=weak,
+                      price_per_g=price if price and price > 0 else None)
             res = out["result"]
             img = bandmap.draw(spec, selected, getattr(res, "cross_sections", None),
                                bad_elements(spec, res.issues))
@@ -365,11 +370,33 @@ def build_ui():
         spec = copy.deepcopy(spec)
         spec.size, spec.width, spec.thickness = size, float(width), float(thickness)
         spec.profile, spec.metal, spec.cast_in_place = profile, metal, bool(cast)
-        spec.patterns = [] if pattern == "none" else [Pattern(pattern, {"depth": float(depth)})]
-        spec.engravings = [Engraving(text.strip(), side, 0.3)] if text.strip() else []
+        if pattern != FROM_RECIPE:           # FROM_RECIPE keeps a recipe's patterns and morph
+            same = (len(spec.patterns) == 1 and spec.patterns[0].kind == pattern and not spec.morph)
+            params = dict(spec.patterns[0].params) if same else {}
+            params["depth"] = float(depth)
+            spec.patterns = [] if pattern == "none" else [Pattern(pattern, params)]
+            spec.morph = False
+        old = spec.engravings[0] if spec.engravings else None
+        if not (old and old.text == text.strip() and old.side == side):
+            spec.engravings = [Engraving(text.strip(), side, 0.3)] if text.strip() else []
         return refresh(spec, selected, weak, price)
 
-    with gr.Blocks(title="RingForge") as ui:
+    def controls_for(spec):
+        """Values for the ring controls, so they show a design opened from a recipe."""
+        if not spec.patterns:
+            pattern, depth = "none", 0.2
+        elif len(spec.patterns) == 1 and not spec.morph:
+            pattern = spec.patterns[0].kind
+            depth = spec.patterns[0].params.get("depth", 0.2)
+        else:
+            pattern, depth = FROM_RECIPE, spec.patterns[0].params.get("depth", 0.2)
+        eng = spec.engravings[0] if spec.engravings else None
+        return [spec.size, spec.width, spec.thickness, spec.profile, spec.metal,
+                spec.cast_in_place, pattern, depth, eng.text if eng else "",
+                eng.side if eng else "inside", spec.price_per_g or 0]
+
+    # uploaded photos are kept in Gradio's temporary folder; delete them after an hour
+    with gr.Blocks(title="RingForge", delete_cache=(1800, 3600)) as ui:
         gr.Markdown("# 💍 RingForge\nDesign a ring that can really be made: place stones and holes, "
                     "and RingForge checks every change, in plain words, and estimates the price.")
         spec_state = gr.State(DEFAULT)
@@ -379,13 +406,13 @@ def build_ui():
                 with gr.Row():
                     with gr.Column(scale=5):
                         with gr.Row():
-                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size,
+                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size, allow_custom_value=True,
                                                label="Ring size (호) · unsure? see Finger size")
                             metal = gr.Dropdown(METAL_CHOICES, value=DEFAULT.metal, label="Metal")
                             profile = gr.Radio(["flat", "rounded"], value="flat", label="Band shape")
                         with gr.Row():
-                            width = gr.Slider(1.6, 8, DEFAULT.width, step=0.1, label="Band width (mm)")
-                            thickness = gr.Slider(1.2, 3, DEFAULT.thickness, step=0.05,
+                            width = gr.Slider(1.5, 12, DEFAULT.width, step=0.1, label="Band width (mm)")
+                            thickness = gr.Slider(1.0, 4, DEFAULT.thickness, step=0.05,
                                                   label="Band thickness (mm)")
                         tool = gr.Radio(TOOLS, value="Select / move", label="Click the band map to…")
                         band = gr.Image(type="pil", interactive=False,
@@ -399,14 +426,15 @@ def build_ui():
                                 sel_offset = gr.Slider(-1, 1, 0, step=0.05, label="Across the band (mm)")
                             with gr.Row():
                                 sel_size = gr.Slider(0.2, 12, 1, step=0.1, label="Size (mm)")
-                                sel_setting = gr.Dropdown(["prong", "bezel", "flush"], label="Setting")
+                                sel_setting = gr.Dropdown(["prong", "bezel", "flush", "channel"],
+                                                          label="Setting")
                             with gr.Row():
                                 sel_material = gr.Dropdown(STONE_CHOICES, label="Stone")
                                 sel_prongs = gr.Radio([4, 6], label="Prongs")
                             sel_delete = gr.Button("🗑 Delete", variant="stop", size="sm")
                         with gr.Accordion("Surface and engraving", open=False):
                             with gr.Row():
-                                pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi"],
+                                pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi", FROM_RECIPE],
                                                       value="none", label="Texture")
                                 depth = gr.Slider(0.08, 0.6, 0.2, step=0.01, label="Texture depth (mm)")
                             with gr.Row():
@@ -476,7 +504,7 @@ def build_ui():
                             "the finger (any card of 85.6 × 54 mm: bank, transport or ID card). "
                             "Take the photo **from straight above**, 30 cm or more away. Then click "
                             "the card's 4 corners and the 2 edges of the finger. *The photo stays "
-                            "on this computer and is not saved.*")
+                            "on this computer (Gradio's temporary folder, cleared after an hour).*")
                 with gr.Row():
                     with gr.Column(scale=4):
                         upload = gr.Image(sources=["upload", "webcam"], type="pil",
@@ -542,8 +570,11 @@ def build_ui():
                 try:
                     spec = recipe.parse(text_, check=False)
                 except RecipeError:
-                    return [gr.update()] * (len(outs) + 1)
-                return [gr.Tabs(selected="editor")] + refresh(spec, None, weak_, price_)
+                    return [gr.update()] * (len(outs) + 12)
+                return ([gr.Tabs(selected="editor")] + refresh(spec, None, weak_, price_)
+                        + controls_for(spec))
+            ring_controls = [size, width, thickness, profile, metal, cast, pattern, depth, text,
+                             side, price]
 
             with gr.Tab("Recipe", id="recipe"):
                 with gr.Row():
@@ -555,9 +586,9 @@ def build_ui():
                         with gr.Row():
                             go2 = gr.Button("Build recipe", variant="primary")
                             to_editor = gr.Button("Open in the editor")
-                        gr.Markdown(recipe.__doc__.split("Grammar")[1].split("How it")[0]
-                                    .replace("(one command per line; # starts a comment):",
-                                             "**Grammar** (one command per line, `#` starts a comment):"))
+                        gr.Markdown(recipe.GRAMMAR.replace(
+                            "Grammar (one command per line; # starts a comment):",
+                            "**Grammar** (one command per line, `#` starts a comment):"))
                     with gr.Column():
                         verdict2 = gr.Markdown()
                         view2 = gr.Model3D(label="3D preview", height=420,
@@ -575,13 +606,14 @@ def build_ui():
                         return "## ❌ This recipe can't be built", None, problems_markdown(e), "", None
                 pick.change(read_example, pick, text_in)
                 go2.click(from_recipe, [text_in, q2], [verdict2, view2, issues2, stats2, files2])
-                to_editor.click(open_in_editor, [text_in, weak, price], [tabs] + outs)
+                to_editor.click(open_in_editor, [text_in, weak, price], [tabs] + outs + ring_controls)
 
             with gr.Tab("Mix designs", id="merge"):
                 child_texts = gr.State([])
                 gr.Markdown("### 1 · Reference photos (optional)\nUpload photos of two rings you "
                             "like (for example from Pinterest). RingForge turns each into a recipe. "
-                            "*Photos are not saved.*")
+                            "*Photos stay on this computer (only in Gradio's temporary folder, cleared "
+                            "after an hour) and are never added to the project.*")
                 with gr.Row():
                     ref_a = gr.Image(type="pil", label="Reference A", height=220)
                     ref_b = gr.Image(type="pil", label="Reference B", height=220)
@@ -656,7 +688,8 @@ def build_ui():
                 gallery.select(select, child_texts, chosen)
                 use_a.click(lambda t: t, chosen, a_text)
                 use_b.click(lambda t: t, chosen, b_text)
-                chosen_to_editor.click(open_in_editor, [chosen, weak, price], [tabs] + outs)
+                chosen_to_editor.click(open_in_editor, [chosen, weak, price],
+                                       [tabs] + outs + ring_controls)
 
             with gr.Tab("How it works", id="how"):
                 with open(os.path.join(HERE, "docs", "how_it_works.md"), encoding="utf-8") as fh:
