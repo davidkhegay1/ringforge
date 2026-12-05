@@ -38,11 +38,13 @@ def test_card_corners_in_any_click_order():
 
 def test_finger_width_through_a_tilted_photo():
     card = np.array([[0, 0], [CARD_W, 0], [CARD_W, CARD_H], [0, CARD_H]])
-    # finger 17.0 mm wide, lying across the table 30 mm right of the card
-    edges = np.array([[120.0, 10.0], [120.0, 27.0]])
+    # finger 17.83 mm wide (56 mm around), lying across the table right of the card
+    edges = np.array([[120.0, 10.0], [120.0, 27.83]])
     r = finger.from_photo(to_photo(card), to_photo(edges))
-    assert r["diameter_mm"] == pytest.approx(17.0, abs=1e-6)
+    assert r["finger_width_mm"] == pytest.approx(17.83, abs=1e-6)
+    assert r["circumference_mm"] == pytest.approx(56.01, abs=0.01)
     assert r["kr"] == 13 and (r["kr_low"], r["kr_high"]) == (12, 14)
+    assert r["ring_diameter_mm"] == pytest.approx(17.0)
 
 
 def test_korean_size_formula():
@@ -53,10 +55,13 @@ def test_korean_size_formula():
         assert finger.kr_from_diameter(finger.diameter_from_kr(n)) == pytest.approx(n)
 
 
-def test_thread_method():
-    r = finger.from_thread(54.0)                   # 54 / pi = 17.19 mm
-    assert r["diameter_mm"] == pytest.approx(17.189, abs=1e-3)
-    assert r["kr_exact"] == pytest.approx(13.57, abs=0.01) and r["kr"] == 14
+def test_thread_method_follows_the_korean_table():
+    # KS table: finger circumference = 호 + 43 mm; 13호 = 56 mm around, ring 17.00 mm inside
+    r = finger.from_thread(56.0)
+    assert r["kr_exact"] == pytest.approx(13.0) and r["kr"] == 13
+    assert (r["kr_low"], r["kr_high"]) == (13, 13)
+    assert r["ring_diameter_mm"] == pytest.approx(17.0)
+    assert finger.from_thread(44)["kr"] == 1 and finger.from_thread(73)["kr"] == 30
     with pytest.raises(ValueError):
         finger.from_thread(10)
 

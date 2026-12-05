@@ -130,7 +130,7 @@ def test_not_a_number_is_rejected():
 def test_finger_sizes_outside_1_to_30_are_measuring_mistakes():
     from ringforge import finger
     with pytest.raises(ValueError, match="1-30"):
-        finger.from_thread(80)
+        finger.from_thread(80)                     # would be 37호
     with pytest.raises(ValueError, match="1-30"):
-        finger.from_thread(36)
-    assert finger.from_thread(71)["kr"] == 30
+        finger.from_thread(40)                     # would be -3호
+    assert finger.from_thread(73)["kr"] == 30

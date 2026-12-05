@@ -16,6 +16,7 @@ Tabs
 import copy
 import glob
 import math
+import traceback
 import os
 import shutil
 import sys
@@ -246,6 +247,11 @@ def finger_status(pts, img=None):
         r = finger.from_photo(pts[:4], pts[4:6], gray)
     except ValueError as e:
         return "Something looks wrong. **Undo** the last clicks or **start over**.", f"❌ {e}", None
+    except Exception as e:                      # never show a bare "Error" box
+        traceback.print_exc()
+        return ("Something went wrong. **Start over**, or try another photo.",
+                f"❌ Unexpected problem ({type(e).__name__}: {e}). The details are printed in "
+                "the terminal.", None)
     return "Done. You can undo a click to adjust it.", finger.markdown(r), r
 
 
@@ -541,7 +547,12 @@ def build_ui():
                     if img is None:
                         return [None, [], None, "Upload or take a photo to start.", None, "",
                                 gr.update(visible=False)]
-                    return finger_out(load_photo(img), [])
+                    try:
+                        return finger_out(load_photo(img), [])
+                    except Exception as e:      # show a message, not a bare "Error" box
+                        traceback.print_exc()
+                        return [None, [], None, f"❌ Couldn't open this photo ({type(e).__name__}: "
+                                f"{e}). Try a JPG or PNG.", None, "", gr.update(visible=False)]
                 upload.change(on_upload, upload, f_outs)
 
                 def on_photo_click(img, pts, evt: gr.SelectData):

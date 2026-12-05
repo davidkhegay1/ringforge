@@ -27,16 +27,21 @@ Photo method
         line; neighbouring lines cross at the corner (snap_card). This also handles the
         card's rounded corners.
 
-    A ring's inner diameter is close to the finger's width at its widest point (base or
-    knuckle). The photo cannot see how deep the finger is or how soft it is, so the result is
-    a range of about +-1 호, not a single exact size.
+    The finger's width w gives its circumference C = pi * w (we treat the finger as round).
+    The photo cannot see how deep the finger is or how soft it is, so the result is a range
+    of about +-1 호, not a single exact size.
 
 Thread method
-    Wrap a thread or paper strip once around the finger, mark it, measure the length L in
-    mm with a ruler: inner diameter d = L / pi. Example: L = 54 mm -> d = 17.19 mm -> 13.6호.
+    Wrap a thread or paper strip once around the finger, mark it, measure the length C in
+    mm with a ruler. That is the circumference.
 
-Korean size (KS, same as Japanese JIS sizes): d = 13.0 + (호 - 1) / 3 mm, so
-    호 = 3 (d - 13.0) + 1.        Example: d = 17.0 mm -> 13.0호.
+Korean sizes (the KS table used by Korean shops) have two columns:
+    finger circumference   C = 호 + 43 mm           (1호 = 44 mm, 13호 = 56 mm, 30호 = 73 mm)
+    ring inner diameter    d = 13.0 + (호 - 1) / 3   (1호 = 13.00 mm, 13호 = 17.00 mm)
+A finger is measured with the first column, a ring is made with the second. They don't
+agree with C = pi * d (56 / pi = 17.8 mm, but 13호 is 17.0 mm): the table already includes
+how much a finger can be squeezed and the comfort allowance of a worn ring. So:
+    호 = C - 43.        Example: thread 56 mm -> 13호, a ring of 17.00 mm inner diameter.
 """
 import numpy as np
 
@@ -180,7 +185,7 @@ def edge_along(gray, p, u, search, spacing=0.25):
 def snap_edges(gray, a, b, search=None):
     """Move the two finger clicks a and b onto the finger's edges along the line a-b.
 
-    Each click moves to the strongest edge within `search` px of it (default: 15 % of the
+    Each click moves to the strongest edge within `search` px of it (default: 8 % of the
     distance between the clicks, at least 4 px), measured along the line through both, so
     the measured width stays straight across the finger. A click with no clear edge near
     it stays where it is.
@@ -192,7 +197,7 @@ def snap_edges(gray, a, b, search=None):
     if length < 4:
         return a, b, (0.0, 0.0)
     u = (b - a) / length
-    search = search if search is not None else max(4.0, 0.15 * length)
+    search = search if search is not None else max(4.0, 0.08 * length)
     out, moved = [], []
     for p in (a, b):
         t = edge_along(gray, p, u, search)
@@ -255,7 +260,7 @@ def snap_card(gray, corners):
     new = []
     for i in range(4):
         x = intersect(lines[i - 1], lines[i])
-        if x is None or np.linalg.norm(x - pts[i]) > max(25.0, 0.08 * np.linalg.norm(
+        if x is None or np.linalg.norm(x - pts[i]) > max(10.0, 0.03 * np.linalg.norm(
                 pts[(i + 1) % 4] - pts[i])):
             return pts, 0.0
         new.append(x)
@@ -268,34 +273,43 @@ def snap_card(gray, corners):
 # ---------------------------------------------------------------------------
 
 def kr_from_diameter(d):
-    """Korean ring size (호, as a float) for an inner diameter in mm."""
+    """Korean ring size (호, as a float) of a ring with this inner diameter in mm."""
     return 3 * (d - 13.0) + 1
 
 
 def diameter_from_kr(n):
+    """Inner diameter in mm of a ring of size n호 (KS)."""
     return 13.0 + (n - 1) / 3
 
 
-D_MIN, D_MAX = diameter_from_kr(1), diameter_from_kr(30)     # 13.00 and 22.67 mm
+def kr_from_circumference(c):
+    """Korean ring size (호, as a float) for a finger circumference in mm: C - 43."""
+    return c - 43.0
 
 
-def result(diameter, spread=SPREAD_MM, method="photo"):
-    """Size advice for a measured inner diameter: the nearest 호 and a likely range.
+C_MIN, C_MAX = 44.0 - 0.5, 73.0 + 0.5      # 1호 and 30호, with half a size of room
 
-    Korean sizes run from 1호 (13.00 mm) to 30호 (22.67 mm); anything outside is
+
+def result(circumference, spread=1.1, method="photo", width=None):
+    """Size advice for a finger circumference in mm: the nearest 호 and a likely range.
+
+    spread: uncertainty of the circumference in mm (photo: pi * 0.35 mm = 1.1 mm, about
+    1 호 either way; thread: 0.4 mm). Sizes run from 1호 to 30호; anything outside is
     reported as a measuring mistake instead of being clamped.
     """
-    if not D_MIN - 0.17 <= diameter <= D_MAX + 0.17:
-        what = {"photo": "finger width", "thread": "thread length / π"}[method]
-        raise ValueError(f"The {what} came out {diameter:.1f} mm, but ring sizes 1-30호 are "
-                         f"{D_MIN:.1f}-{D_MAX:.1f} mm. Please measure again.")
-    kr = kr_from_diameter(diameter)
-    lo = int(np.floor(kr_from_diameter(diameter - spread) + 0.5))
-    hi = min(int(np.floor(kr_from_diameter(diameter + spread) + 0.5)), 30)
-    best = int(np.floor(kr + 0.5))
-    return {"method": method, "diameter_mm": float(diameter), "kr_exact": float(kr),
-            "kr": max(best, 1), "kr_low": max(lo, 1), "kr_high": max(hi, 1),
-            "circumference_mm": float(np.pi * diameter)}
+    if not C_MIN <= circumference <= C_MAX:
+        what = {"photo": f"finger width {width or 0:.1f} mm x pi = circumference",
+                "thread": "thread length"}[method]
+        raise ValueError(f"The {what} came out {circumference:.1f} mm, but ring sizes "
+                         "1-30호 are 44-73 mm around. Please measure again.")
+    kr = kr_from_circumference(circumference)
+    best = min(max(int(np.floor(kr + 0.5)), 1), 30)
+    lo = min(max(int(np.floor(kr - spread + 0.5)), 1), 30)
+    hi = min(max(int(np.floor(kr + spread + 0.5)), 1), 30)
+    return {"method": method, "circumference_mm": float(circumference),
+            "finger_width_mm": None if width is None else float(width),
+            "kr_exact": float(kr), "kr": best, "kr_low": lo, "kr_high": hi,
+            "ring_diameter_mm": float(diameter_from_kr(best))}
 
 
 def from_photo(card_corners_px, finger_edges_px, gray=None):
@@ -319,37 +333,49 @@ def from_photo(card_corners_px, finger_edges_px, gray=None):
     H = card_homography(corners)
     a, b = apply(H, edges)
     width = float(np.linalg.norm(a - b))
-    if not 10 <= width <= 26:
-        raise ValueError(f"The finger came out {width:.1f} mm wide, but ring sizes 1-30호 are "
-                         "13.0-22.7 mm. Check that you clicked the card's corners and the "
-                         "finger's edges.")
-    r = result(width)
+    # safety net: snapping should only fine-tune. If it changed the width by more than 4 %,
+    # it probably jumped to a wrong edge (a ring, a shadow, a pattern), so use the clicks.
+    raw_a, raw_b = apply(card_homography(order_corners(card_corners_px)),
+                         np.asarray(finger_edges_px, float))
+    raw_width = float(np.linalg.norm(raw_a - raw_b))
+    snap_ignored = gray is not None and abs(width - raw_width) > 0.04 * raw_width
+    if snap_ignored:
+        width, edges = raw_width, np.asarray(finger_edges_px, float)
+        corners, moved, corner_moved = order_corners(card_corners_px), (0.0, 0.0), 0.0
+    if not 10 <= width <= 28:
+        raise ValueError(f"The finger came out {width:.1f} mm wide, but fingers for ring "
+                         "sizes 1-30호 are about 14-23 mm wide. Check that you clicked the "
+                         "card's corners and the finger's edges.")
+    r = result(np.pi * width, spread=np.pi * 0.35, method="photo", width=width)
     r["edges_px"] = edges.tolist()
     r["corners_px"] = np.asarray(corners).tolist()
     r["snapped_px"] = [float(m) for m in moved]
     r["corners_snapped_px"] = corner_moved
+    r["snap_ignored"] = bool(snap_ignored)
     return r
 
 
 def from_thread(length_mm):
-    """Size from the length of a thread wrapped once around the finger."""
-    if not 35 <= length_mm <= 85:
-        raise ValueError("A thread around a finger is usually 41-71 mm long (1-30호).")
-    return result(length_mm / np.pi, spread=0.2, method="thread")
+    """Size from the length of a thread wrapped once around the finger (its circumference)."""
+    return result(float(length_mm), spread=0.4, method="thread")
 
 
 def markdown(r):
-    how = {"photo": "finger width in the photo", "thread": "thread length / π"}[r["method"]]
+    how = {"photo": f"π × finger width {r['finger_width_mm'] or 0:.2f} mm in the photo",
+           "thread": "thread length"}[r["method"]]
     if r.get("snapped_px") and max(r["snapped_px"]) > 0:
         how += (f"; your finger clicks were moved {r['snapped_px'][0]:.1f} and "
                 f"{r['snapped_px'][1]:.1f} px onto the finger's edges")
     if r.get("corners_snapped_px"):
         how += f", the card corners up to {r['corners_snapped_px']:.1f} px onto the card's sides"
+    if r.get("snap_ignored"):
+        how += "; your clicks were used as they are (snapping found edges too far from them)"
     rng = (f"{r['kr']}호" if r["kr_low"] == r["kr_high"]
            else f"likely between **{r['kr_low']}호 and {r['kr_high']}호**")
     return (f"## Your size: about **{r['kr']}호**\n"
-            f"Inner diameter {r['diameter_mm']:.2f} mm ({how}), circumference "
-            f"{r['circumference_mm']:.1f} mm → {r['kr_exact']:.1f}호; {rng}.\n\n"
+            f"Finger circumference {r['circumference_mm']:.1f} mm ({how}) − 43 = "
+            f"{r['kr_exact']:.1f}호 (Korean KS table); {rng}. A {r['kr']}호 ring has an inner "
+            f"diameter of {r['ring_diameter_mm']:.2f} mm.\n\n"
             "*Fingers are slightly bigger in the evening and in warm weather. If the knuckle is "
             "wider than the base, measure the knuckle. A jeweller's sizing ring is the final "
             "check.*")
