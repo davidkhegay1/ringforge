@@ -27,7 +27,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
 from ringforge import bandmap, checks, finger, merge, pricing, recipe, reference, render
-from ringforge.gems import STONES
+from ringforge.gems import STONE_COLORS, STONES
 from ringforge.recipe import RecipeError
 from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
                             RingSpec, Stone, build)
@@ -262,16 +262,19 @@ def finger_status(pts, img=None):
 def key_status(typed):
     key, source = reference.find_key(typed)
     if not key:
-        return ("**Mode: built-in analysis (free).** Paste an Anthropic API key to let Claude read "
-                "the photos and mix designs.")
-    return f"**Mode: Claude** (key from {source}; used only for your requests, never saved)."
+        return ("**Mode: built-in analysis (free).** Paste an API key to let an AI read the photos "
+                "and mix designs: Anthropic (`sk-ant-…`) for Claude, or Google (`AIza…`) for "
+                "Gemini, which has a free tier.")
+    name = "Gemini (Google)" if reference.provider(key) == "gemini" else "Claude (Anthropic)"
+    return f"**Mode: {name}** (key from {source}; used only for your requests, never saved)."
 
 
 def thumbnails(kids):
     pics = []
     for i, k in enumerate(kids):
         r = build(k, step=0.16, inspect=False)
-        img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256)
+        img = render.render(r.metal, r.stones, METAL_COLORS[k.metal][:3], size=256,
+                            stone_colors=[STONE_COLORS.get(m) for m in r.stone_materials])
         label = f"#{i + 1} · {k.width:g}×{k.thickness:g} mm · {METALS[k.metal]['name']}"
         if k.stones:
             label += f" · {k.stones[0].size:g} mm {k.stones[0].setting}"
@@ -288,7 +291,9 @@ def analyse_photos(img_a, img_b, typed_key, text_a, text_b, client=None):
             continue
         spec, seen, mode = reference.analyse(img, key=key, client=client)
         out[i] = recipe.to_text(spec, title=f"from reference photo {name} ({mode})")
-        notes.append(f"#### Photo {name} ({'Claude' if mode == 'claude' else 'built-in'})\n"
+        who = ("Gemini" if reference.provider(key) == "gemini" else "Claude") if mode == "claude" \
+            else "built-in"
+        notes.append(f"#### Photo {name} ({who})\n"
                      + "\n".join(f"- {n}" if not n.startswith(("-", "*", "⚠")) else "\n" + n
                                   for n in seen))
     if not notes:
@@ -296,25 +301,30 @@ def analyse_photos(img_a, img_b, typed_key, text_a, text_b, client=None):
     return out[0], out[1], "\n\n".join(notes)
 
 
-def ai_mix(text_a, text_b, instruction, typed_key, client=None):
-    """(gallery, message, recipe texts) for the AI mixing assistant."""
+def ai_mix(text_a, text_b, instruction, typed_key, img_a=None, img_b=None, client=None):
+    """(gallery, message, recipe texts, chosen recipe) for the AI mixing assistant."""
     key, _ = reference.find_key(typed_key)
     if client is None and key:
         client = reference.make_client(key)
     if client is None:
-        return [], ("❌ The AI mix needs an Anthropic API key (paste it above or put it in `.env`). "
-                    "Without a key, use Union, Morph or Breed."), []
+        return [], ("❌ The AI mix needs an API key (Anthropic `sk-ant-…` or a free Google Gemini "
+                    "key `AIza…`; paste it above or put it in `.env`). Without a key, use Union, "
+                    "Morph or Breed."), [], ""
     try:
         a, b = recipe.parse(text_a), recipe.parse(text_b)
-        spec, why, attempts = reference.mix_with_claude(client, text_a, text_b, instruction)
+        spec, why, attempts = reference.mix_with_claude(client, text_a, text_b, instruction,
+                                                        images=(img_a, img_b))
     except (RingError, RecipeError, ValueError) as e:
-        return [], problems_markdown(e), []
+        return [], problems_markdown(e), [], ""
     except Exception as e:             # network, invalid key, rate limit
-        return [], f"❌ {reference.describe_error(e)}.", []
+        traceback.print_exc()
+        return [], f"❌ {reference.describe_error(e)}.", [], ""
     rows = "\n".join(f"| {src} | `{line}` |" for src, line in reference.changes(spec, a, b))
-    msg = (f"**AI mix** (accepted on try {attempts}):\n\n{why}\n\n| from | recipe line |\n"
-           f"|---|---|\n{rows}")
-    return thumbnails([spec]), msg, [recipe.to_text(spec, title="AI mix")]
+    who = getattr(client, "label", "Claude")
+    msg = (f"**AI mix by {who}** (accepted on try {attempts}). Press *Open in the editor* to "
+           f"see it in 3D and change it.\n\n{why}\n\n| from | recipe line |\n|---|---|\n{rows}")
+    text = recipe.to_text(spec, title=f"AI mix ({who})")
+    return thumbnails([spec]), msg, [text], text
 
 
 # ---------------------------------------------------------------------------
@@ -372,14 +382,18 @@ def build_ui():
         return [spec, selected] + main + panel(spec, selected)
 
     def ring_changed(spec, selected, weak, price, size, width, thickness, profile, metal, cast,
-                     pattern, depth, text, side):
+                     pattern, depth, text, side, wave):
         spec = copy.deepcopy(spec)
+        spec.wave = float(wave or 0)
         spec.size, spec.width, spec.thickness = size, float(width), float(thickness)
         spec.profile, spec.metal, spec.cast_in_place = profile, metal, bool(cast)
         if pattern != FROM_RECIPE:           # FROM_RECIPE keeps a recipe's patterns and morph
             same = (len(spec.patterns) == 1 and spec.patterns[0].kind == pattern and not spec.morph)
             params = dict(spec.patterns[0].params) if same else {}
-            params["depth"] = float(depth)
+            if pattern == "vines":                # raised: the slider sets its height
+                params["height"] = round(min(max(2 * float(depth), 0.2), 1.2), 2)
+            else:
+                params["depth"] = float(depth)
             spec.patterns = [] if pattern == "none" else [Pattern(pattern, params)]
             spec.morph = False
         old = spec.engravings[0] if spec.engravings else None
@@ -393,13 +407,14 @@ def build_ui():
             pattern, depth = "none", 0.2
         elif len(spec.patterns) == 1 and not spec.morph:
             pattern = spec.patterns[0].kind
-            depth = spec.patterns[0].params.get("depth", 0.2)
+            prm = spec.patterns[0].params
+            depth = prm.get("depth", prm.get("height", 0.4) / 2)
         else:
             pattern, depth = FROM_RECIPE, spec.patterns[0].params.get("depth", 0.2)
         eng = spec.engravings[0] if spec.engravings else None
         return [spec.size, spec.width, spec.thickness, spec.profile, spec.metal,
                 spec.cast_in_place, pattern, depth, eng.text if eng else "",
-                eng.side if eng else "inside", spec.price_per_g or 0]
+                eng.side if eng else "inside", spec.price_per_g or 0, spec.wave]
 
     # uploaded photos are kept in Gradio's temporary folder; delete them after an hour
     with gr.Blocks(title="RingForge", delete_cache=(1800, 3600)) as ui:
@@ -440,9 +455,14 @@ def build_ui():
                             sel_delete = gr.Button("🗑 Delete", variant="stop", size="sm")
                         with gr.Accordion("Surface and engraving", open=False):
                             with gr.Row():
-                                pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi", FROM_RECIPE],
-                                                      value="none", label="Texture")
-                                depth = gr.Slider(0.08, 0.6, 0.2, step=0.01, label="Texture depth (mm)")
+                                pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi",
+                                                       "vines", FROM_RECIPE],
+                                                      value="none",
+                                                      label="Texture (vines = raised leaves)")
+                                depth = gr.Slider(0.08, 0.6, 0.2, step=0.01,
+                                                  label="Texture depth (mm; vines: half the height)")
+                            wave = gr.Slider(0, 1.5, 0, step=0.1,
+                                             label="Wavy band: how far it swings sideways (mm)")
                             with gr.Row():
                                 text = gr.Textbox("", label="Engraving (press Enter; Korean works too)")
                                 side = gr.Radio(["inside", "outside"], value="inside", label="Side")
@@ -470,10 +490,10 @@ def build_ui():
                         files, recipe_out, sel_md, sel_box, sel_angle, sel_offset, sel_size,
                         sel_material, sel_setting, sel_prongs]
                 ring_inputs = [spec_state, sel_state, weak, price, size, width, thickness, profile,
-                               metal, cast, pattern, depth, text, side]
+                               metal, cast, pattern, depth, text, side, wave]
                 for c in (size, profile, metal, cast, pattern, side):
                     c.input(ring_changed, ring_inputs, outs)
-                for c in (width, thickness, depth):
+                for c in (width, thickness, depth, wave):
                     c.release(ring_changed, ring_inputs, outs)
                 text.submit(ring_changed, ring_inputs, outs)
                 weak.input(refresh, [spec_state, sel_state, weak, price], outs)
@@ -581,11 +601,11 @@ def build_ui():
                 try:
                     spec = recipe.parse(text_, check=False)
                 except RecipeError:
-                    return [gr.update()] * (len(outs) + 12)
+                    return [gr.update()] * (len(outs) + 13)
                 return ([gr.Tabs(selected="editor")] + refresh(spec, None, weak_, price_)
                         + controls_for(spec))
             ring_controls = [size, width, thickness, profile, metal, cast, pattern, depth, text,
-                             side, price]
+                             side, price, wave]
 
             with gr.Tab("Recipe", id="recipe"):
                 with gr.Row():
@@ -630,9 +650,10 @@ def build_ui():
                     ref_b = gr.Image(type="pil", label="Reference B", height=220)
                 with gr.Row():
                     api_key = gr.Textbox("", type="password", scale=4,
-                                         label="Anthropic API key (optional; kept only in this "
-                                               "browser tab, never saved)",
-                                         placeholder="sk-ant-…  (or put ANTHROPIC_API_KEY in .env)")
+                                         label="AI key (optional): Anthropic or Google Gemini "
+                                               "(free tier); kept only in this browser tab, "
+                                               "never saved",
+                                         placeholder="sk-ant-…  or  AIza…  (or put it in .env)")
                     forget = gr.Button("🗑 Forget key", scale=1)
                 mode_md = gr.Markdown(key_status(""))
                 analyse_btn = gr.Button("Analyse the photos", variant="primary")
@@ -691,8 +712,8 @@ def build_ui():
                 for button, mode in ((b_union, "union"), (b_morph, "morph"), (b_breed, "breed")):
                     button.click(lambda a, b, m=mode: do_merge(m, a, b), [a_text, b_text],
                                  [gallery, msg, child_texts])
-                b_ai.click(ai_mix, [a_text, b_text, instruction, api_key],
-                           [gallery, msg, child_texts])
+                b_ai.click(ai_mix, [a_text, b_text, instruction, api_key, ref_a, ref_b],
+                           [gallery, msg, child_texts, chosen])
 
                 def select(texts, evt: gr.SelectData):
                     return texts[evt.index] if texts else ""
