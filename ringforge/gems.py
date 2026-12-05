@@ -33,7 +33,16 @@ STONES = {
     "emerald":     {"name": "Emerald", "density": 2.76, "hardness": 7.75, "heat_safe": False},
     "amethyst":    {"name": "Amethyst", "density": 2.65, "hardness": 7, "heat_safe": False},
     "opal":        {"name": "Opal", "density": 2.1, "hardness": 6, "heat_safe": False},
+    "tourmaline":  {"name": "Tourmaline (green)", "density": 3.06, "hardness": 7.25,
+                    "heat_safe": False},
 }
+# colours for the 3D preview and thumbnails (RGB, 0-1)
+STONE_COLORS = {"diamond": (0.92, 0.96, 1.0), "lab_diamond": (0.92, 0.96, 1.0),
+                "moissanite": (0.94, 0.97, 1.0), "cz": (0.95, 0.95, 1.0),
+                "sapphire": (0.18, 0.35, 0.85), "ruby": (0.85, 0.12, 0.22),
+                "topaz": (0.55, 0.78, 0.95), "emerald": (0.12, 0.65, 0.35),
+                "amethyst": (0.58, 0.32, 0.78), "opal": (0.93, 0.90, 0.86),
+                "tourmaline": (0.48, 0.75, 0.45)}
 STONE_DENSITY = {k: v["density"] for k, v in STONES.items()}
 
 

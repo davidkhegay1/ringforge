@@ -144,3 +144,32 @@ def test_grooves_volume_matches_formula():
     Ro = parse_size("US7") / 2 + 1.5
     exact = 24 * 0.4 * 4.0 * (0.5 / Ro) * (Ro - 0.2)    # wedge-shaped slots
     assert removed == pytest.approx(exact, rel=0.15)
+
+
+def test_wavy_band_with_vines_and_a_green_stone():
+    from ringforge import recipe
+    from ringforge.ring import wave_shift
+    text = ("ring size=13호 width=3.2 thickness=1.8 wave=0.7 waves=3\nmetal silver925\n"
+            "stone size=5 material=tourmaline setting=bezel\npattern vines leaves=12\n")
+    spec = recipe.parse(text)
+    assert recipe.parse(recipe.to_text(spec)) == spec              # round trip
+    r = build(spec, step=0.14)
+    assert r.stats["watertight"] and r.stats["metal_volume_mm3"] > 0
+    assert r.stone_materials == ["tourmaline"]
+    # the vines add metal compared with the same band without them
+    plain = recipe.parse(text.replace("pattern vines leaves=12\n", ""))
+    assert r.stats["metal_volume_mm3"] > build(plain, step=0.14, inspect=False).stats["metal_volume_mm3"] + 5
+    # the band really waves: at 30 degrees its centre is 0.7 mm to the side
+    assert float(wave_shift(spec, np.radians(30))) == pytest.approx(0.7)
+    V = r.metal[0]
+    theta = np.degrees(np.arctan2(V[:, 1], V[:, 2]))
+    near30 = V[np.abs(theta - 30) < 2]
+    assert near30[:, 0].mean() == pytest.approx(0.7, abs=0.15)
+
+
+def test_too_sharp_waves_and_bad_vines_are_rejected():
+    from ringforge.ring import Pattern, RingError, validate
+    with pytest.raises(RingError, match="bend too sharply"):
+        validate(RingSpec(size="13호", width=3, thickness=1.8, wave=2.0, waves=8))
+    with pytest.raises(RingError, match="height"):
+        validate(RingSpec(size="13호", width=3, thickness=1.8, patterns=[Pattern("vines", {"height": 3})]))

@@ -228,7 +228,8 @@ def cross_sections(result, n_angles=360, cell=0.04):
     chunk = 30
     for s0 in range(0, n_angles, chunk):
         a = np.radians(angles[s0:s0 + chunk])[:, None, None]
-        P = np.stack([np.broadcast_to(X, (len(a),) + X.shape),
+        from .ring import wave_shift          # a wavy band: follow its centre line
+        P = np.stack([np.broadcast_to(X, (len(a),) + X.shape) + wave_shift(spec, a),
                       Rr[None] * np.sin(a), Rr[None] * np.cos(a)], -1)
         inside = result.sdf(P) < 0
         ratio[s0:s0 + chunk] = inside.reshape(len(a), -1).sum(1) / max(plain, 1)

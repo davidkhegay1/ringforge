@@ -68,6 +68,51 @@ def voronoi(cells=70, line=0.28, depth=0.35, seed=3, band_width=4.0):
     return h
 
 
+def vines(leaves=14, height=0.45, seed=2, band_width=4.0):
+    """A RAISED branch with leaves running around the band (positive heights add metal).
+
+    The branch is a sine curve across the band, x_b(theta) = A sin(k theta), with
+    A = 0.22 x band width and k = round(leaves / 4) bends around the ring. It is 0.6 mm wide
+    with a rounded top (height 0.7 x `height`). Leaves sit on the branch at equal steps
+    around the ring, alternating sides, each tilted 40 degrees away from the branch. A leaf
+    is a lens (vesica): along its axis u in [0, L] it is (W / 2) sin(pi u / L) wide on each
+    side, and its height is a dome: height x sqrt(1 - (v / half_width)^2).
+    Example: band 3 mm, leaves=14: leaf L = 1.65 mm long, W = 1.26 mm wide, branch with
+    4 bends of 0.66 mm amplitude.
+    """
+    rng = np.random.default_rng(seed)
+    L, W = 0.55 * band_width, 0.42 * band_width
+    A = 0.22 * band_width
+    k = max(1, int(round(leaves / 4)))
+    phase = rng.uniform(0, TWO_PI)
+    t_leaf = (np.arange(leaves) + 0.5) * TWO_PI / leaves + rng.uniform(-0.05, 0.05, leaves)
+    side = np.where(np.arange(leaves) % 2 == 0, 1.0, -1.0)
+    tilt = np.radians(40)
+
+    def h(theta, x, R):
+        theta = np.asarray(theta, float)
+        x = np.asarray(x, float)
+        xb = A * np.sin(k * theta + phase)
+        d_branch = np.abs(x - xb)
+        out = np.where(d_branch < 0.3, 0.7 * height * np.sqrt(np.clip(
+            1 - (d_branch / 0.3) ** 2, 0, 1)), 0.0)
+        for t0, sd in zip(t_leaf, side):
+            base_s = 0.0
+            base_x = A * np.sin(k * t0 + phase)
+            ds = wrap(theta - t0) * R - base_s            # mm along the ring from the leaf base
+            dx = x - base_x
+            # leaf axis: tilted away from the branch, towards one band edge
+            ax_s, ax_x = np.cos(tilt), sd * np.sin(tilt)
+            u = ds * ax_s + dx * ax_x
+            v = -ds * ax_x + dx * ax_s
+            half = (W / 2) * np.sin(np.pi * np.clip(u / L, 0, 1))
+            inside = (u > 0) & (u < L) & (np.abs(v) < half)
+            dome = height * np.sqrt(np.clip(1 - (v / np.maximum(half, 1e-6)) ** 2, 0, 1))
+            out = np.maximum(out, np.where(inside, dome, 0.0))
+        return out
+    return h
+
+
 # ---------------------------------------------------------------------------
 # Engraved text
 # ---------------------------------------------------------------------------
@@ -159,6 +204,16 @@ def sum_maps(maps):
         out = np.zeros(np.broadcast(theta, x).shape)
         for m in maps:
             out = np.minimum(out, m(theta, x, R))
+        return out
+    return h
+
+
+def max_maps(maps):
+    """Combine raised patterns: the highest relief wins at each point (max)."""
+    def h(theta, x, R):
+        out = np.zeros(np.broadcast(theta, x).shape)
+        for m in maps:
+            out = np.maximum(out, m(theta, x, R))
         return out
     return h
 

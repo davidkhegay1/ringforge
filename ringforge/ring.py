@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import grid, marching, mesh, patterns, sdf, settings
-from .gems import STONES, Frame
+from .gems import STONE_COLORS, STONES, Frame
 from .sizes import METALS, describe_size, metal_weight, parse_size
 
 MIN_WALL = 0.8           # mm of metal that must remain under any cut (casting minimum)
@@ -93,13 +93,27 @@ class RingSpec:
     pierced: int = 0                # a row of round holes across the bottom
     pierced_radius: float = 0.5
     morph: bool = False             # with exactly 2 patterns: blend the first into the second
+    wave: float = 0.0               # mm the band swings sideways (0 = straight band)
+    waves: int = 3                  # how many waves around the ring
+
+
+def wave_shift(spec, theta):
+    """Sideways shift (mm, along the finger) of a wavy band's centre line at angle theta.
+
+    x_centre(theta) = wave * sin(waves * theta). Example: wave=0.8, waves=3: the band is
+    0.8 mm to the side at 30 degrees, back in the middle at 60 degrees, and so on. Stones,
+    holes and patterns are all placed relative to this centre line, so they follow the wave.
+    """
+    return spec.wave * np.sin(spec.waves * np.asarray(theta, float))
 
 
 PATTERN_DEFAULTS = {
     "grooves": {"count": 24, "depth": 0.4, "width": 0.5},
     "hammered": {"dents": 260, "radius": 1.1, "depth": 0.18, "seed": 1},
     "voronoi": {"cells": 70, "line": 0.28, "depth": 0.35, "seed": 3},
+    "vines": {"leaves": 14, "height": 0.45, "seed": 2},      # raised, not cut
 }
+RAISED = {"vines"}                  # patterns that add metal on top of the band
 STONE_LIMITS = {"prong": (2.5, 12.0), "bezel": (2.0, 10.0), "flush": (1.2, 6.0),
                 "channel": (1.2, 3.5)}
 
@@ -148,12 +162,32 @@ def validate(spec):
         for key in ("count", "dents", "cells"):
             if key in p.params and not 4 <= p.params[key] <= 400:
                 problems.append(f"{p.kind}: {key} must be 4-400, got {p.params[key]}")
+        if p.kind in RAISED:
+            leaves = p.params.get("leaves", PATTERN_DEFAULTS[p.kind]["leaves"])
+            height = p.params.get("height", PATTERN_DEFAULTS[p.kind]["height"])
+            if not 4 <= leaves <= 60:
+                problems.append(f"{p.kind}: leaves must be 4-60, got {leaves}")
+            if not 0.2 <= height <= 1.2:
+                problems.append(f"{p.kind}: height must be 0.2-1.2 mm (raised relief), got {height}")
+            if w < 2.0:
+                problems.append(f"{p.kind}: needs a band at least 2.0 mm wide, got {w}")
+            continue
         depth = p.params.get("depth", PATTERN_DEFAULTS[p.kind]["depth"])
         if not 0.05 <= depth <= room + 1e-9:
             problems.append(f"{p.kind}: depth {depth} mm would leave less than {MIN_WALL} mm "
                             f"of metal (max {room:.2f} mm for a {t} mm thick band)")
     if spec.morph and len(spec.patterns) != 2:
         problems.append("morph needs exactly two patterns")
+    if spec.morph and any(p.kind in RAISED for p in spec.patterns):
+        problems.append("morph works only with cut patterns (grooves, hammered, voronoi)")
+    if not 0 <= spec.wave <= 2.0:
+        problems.append(f"wave must be 0-2 mm, got {spec.wave}")
+    if not 1 <= spec.waves <= 8:
+        problems.append(f"waves must be 1-8, got {spec.waves}")
+    elif spec.wave * spec.waves > 0.45 * d / 2:
+        problems.append(f"the band would bend too sharply: wave x waves must be at most "
+                        f"{0.45 * d / 2:.1f} (got {spec.wave * spec.waves:.1f}); use a smaller "
+                        "wave or fewer waves")
     for e in spec.engravings:
         if e.side not in ("outside", "inside"):
             problems.append(f"engraving side must be outside or inside, got {e.side!r}")
@@ -245,6 +279,7 @@ class BuildResult:
     spec: RingSpec
     sdf: object = None               # the metal SDF, for the thickness check
     issues: list = field(default_factory=list)
+    stone_materials: list = field(default_factory=list)   # material of each stone mesh
 
     def save_stl(self, prefix):
         mesh.write_stl(f"{prefix}_metal.stl", *self.metal, header="RingForge metal")
@@ -261,9 +296,11 @@ class BuildResult:
         if vertex_colors is not None:
             part.update(colors=vertex_colors, color=(1, 1, 1, 1), metallic=0.2, roughness=0.6)
         parts = [part]
-        if self.stones:
-            V, F = mesh.merge(self.stones)
-            parts.append({"V": V, "F": F, "color": (0.92, 0.96, 1.0, 1.0),
+        mats = self.stone_materials or ["diamond"] * len(self.stones)
+        for m in dict.fromkeys(mats):                  # one part per stone material
+            group = [st for st, mm in zip(self.stones, mats) if mm == m]
+            V, F = mesh.merge(group)
+            parts.append({"V": V, "F": F, "color": STONE_COLORS.get(m, (0.92, 0.96, 1.0)) + (1.0,),
                           "metallic": 0.15, "roughness": 0.03, "flat": True})
         mesh.write_glb(path, parts)
         return path
@@ -313,7 +350,7 @@ def place(setting, angle, offset):
                             smooth=setting.smooth)
 
 
-def make_setting(stone, Ri, t, w):
+def make_setting(stone, Ri, t, w, spec=None):
     if stone.setting == "prong":
         s = settings.prong(Ri, t, w, stone.size, stone.prongs)
     elif stone.setting == "bezel":
@@ -322,7 +359,8 @@ def make_setting(stone, Ri, t, w):
         s = settings.channel(Ri, t, w, stone.size, 1)
     else:
         s = settings.channel(Ri, t, w, stone.size, stone.count)
-    return place(s, stone.angle, stone.offset)
+    shift = float(wave_shift(spec, np.radians(stone.angle))) if spec is not None else 0.0
+    return place(s, stone.angle, stone.offset + shift)
 
 
 def text_centre(spec):
@@ -334,7 +372,11 @@ def _surface_maps(spec, Ri, Ro, keep_outs, has_head):
     """Height maps for the outer and the inner surface (or None)."""
     outer, inner = [], []
     maps = [getattr(patterns, p.kind)(**{**PATTERN_DEFAULTS[p.kind], **p.params},
-                                      band_width=spec.width) for p in spec.patterns]
+                                      band_width=spec.width) for p in spec.patterns
+            if p.kind not in RAISED]
+    raised = [getattr(patterns, p.kind)(**{**PATTERN_DEFAULTS[p.kind], **p.params},
+                                        band_width=spec.width) for p in spec.patterns
+              if p.kind in RAISED]
     if spec.morph and len(maps) == 2:
         maps = [patterns.morph_maps(*maps)]
     outer += maps
@@ -346,10 +388,10 @@ def _surface_maps(spec, Ri, Ro, keep_outs, has_head):
             inner.append(patterns.text(e.text, e.depth, text_centre(spec), Ri, spec.width,
                                        outside=False))
 
-    def combine(ms, excludes):
+    def combine(ms, excludes, up=False):
         if not ms:
             return None
-        h = patterns.sum_maps(ms)
+        h = patterns.max_maps(ms) if up else patterns.sum_maps(ms)
         if not excludes:
             return h
 
@@ -359,7 +401,7 @@ def _surface_maps(spec, Ri, Ro, keep_outs, has_head):
                 keep &= np.abs(patterns.wrap(th - centre)) >= half
             return np.where(keep, h(th, x, R), 0.0)
         return masked
-    return combine(outer, keep_outs), combine(inner, [])
+    return combine(outer, keep_outs), combine(inner, []), combine(raised, keep_outs, up=True)
 
 
 def metal_sdf(spec, d):
@@ -369,12 +411,15 @@ def metal_sdf(spec, d):
     Ro = Ri + t
     edge = 0.25 if spec.profile == "flat" else 0.45 * min(t, w)
     edge = min(edge, min(t, w) / 2 - 1e-3)
-    placed = [(s, make_setting(s, Ri, t, w)) for s in spec.stones]
+    placed = [(s, make_setting(s, Ri, t, w, spec)) for s in spec.stones]
     keep_outs = [(np.radians(s.angle), st.keep_out) for s, st in placed if st.keep_out > 0]
     has_head = any(s.setting in ("prong", "bezel") for s in spec.stones)
-    h_out, h_in = _surface_maps(spec, Ri, Ro, keep_outs, has_head)
-    max_cut = max([p.params.get("depth", PATTERN_DEFAULTS[p.kind]["depth"]) for p in spec.patterns]
+    h_out, h_in, h_up = _surface_maps(spec, Ri, Ro, keep_outs, has_head)
+    max_cut = max([p.params.get("depth", PATTERN_DEFAULTS[p.kind]["depth"]) for p in spec.patterns
+                   if p.kind not in RAISED]
                   + [e.depth for e in spec.engravings] + [0.0])
+    max_up = max([p.params.get("height", PATTERN_DEFAULTS[p.kind]["height"]) for p in spec.patterns
+                  if p.kind in RAISED] + [0.0])
 
     holes = []                                         # (centre, axis, radius)
     Rm = Ri + t / 2
@@ -386,18 +431,24 @@ def metal_sdf(spec, d):
                           np.array([0.0, np.sin(a), np.cos(a)]), spec.pierced_radius))
     for h in spec.holes:
         a = np.radians(h.angle)
-        holes.append((np.array([h.offset, Rm * np.sin(a), Rm * np.cos(a)]),
+        holes.append((np.array([h.offset + float(wave_shift(spec, a)), Rm * np.sin(a),
+                                Rm * np.cos(a)]),
                       np.array([0.0, np.sin(a), np.cos(a)]), h.radius))
 
     smooth = max([st.smooth for _, st in placed] + [0.0])
 
     def f(P):
         P = np.asarray(P, float)
-        d_band = sdf.band(P, Ri, t, w, edge)
-        if h_out is not None or h_in is not None:
+        Pb = P
+        if spec.wave:
+            # wavy band: look the point up in the straight band's coordinates (domain warp)
+            Pb = P.copy()
+            Pb[..., 0] = P[..., 0] - wave_shift(spec, np.arctan2(P[..., 1], P[..., 2]))
+        d_band = sdf.band(Pb, Ri, t, w, edge)
+        if h_out is not None or h_in is not None or h_up is not None:
             r = np.hypot(P[..., 1], P[..., 2])
             theta = np.arctan2(P[..., 1], P[..., 2])
-            x = P[..., 0]
+            x = Pb[..., 0]
             if h_out is not None:
                 near = r > Ro - max_cut - 0.1                  # only evaluate where it can matter
                 cut = np.full(r.shape, -np.inf)
@@ -408,6 +459,16 @@ def metal_sdf(spec, d):
                 cut = np.full(r.shape, -np.inf)
                 cut[near] = (Ri - h_in(theta[near], x[near], Ri)) - r[near]
                 d_band = np.maximum(d_band, cut)
+            if h_up is not None:
+                # raised relief (vines): metal from just under the surface up to Ro + h,
+                # only over the band's width; joined to the band with min (a union)
+                near = r > Ro - 0.4
+                up = np.full(r.shape, np.inf)
+                hh = h_up(theta[near], x[near], Ro)
+                up[near] = np.maximum.reduce([r[near] - (Ro + hh), (Ro - 0.3) - r[near],
+                                              np.abs(x[near]) - (w / 2 - 0.05),
+                                              0.02 - hh])
+                d_band = np.minimum(d_band, up)
         out = d_band
         for _, st in placed:
             for part in st.parts:
@@ -421,18 +482,19 @@ def metal_sdf(spec, d):
         return np.maximum(out, Ri - np.hypot(P[..., 1], P[..., 2]))
 
     # Bounding box: the band, plus every head at its angle
-    lo = np.array([-w / 2, -Ro, -Ro])
-    hi = np.array([w / 2, Ro, Ro])
+    lo = np.array([-w / 2 - spec.wave, -Ro - max_up, -Ro - max_up])
+    hi = np.array([w / 2 + spec.wave, Ro + max_up, Ro + max_up])
     for s, st in placed:
         hx, hy, top = st.extent
         if top <= Ro:
             continue
         R = rotation_x(s.angle)
         for corner in [(sx * hx, sy * hy, z) for sx in (-1, 1) for sy in (-1, 1) for z in (Ro, top)]:
-            p = R @ np.array(corner) + np.array([s.offset, 0, 0])
+            p = R @ np.array(corner) + np.array(
+                [s.offset + float(wave_shift(spec, np.radians(s.angle))), 0, 0])
             lo, hi = np.minimum(lo, p), np.maximum(hi, p)
     lo, hi = tuple(lo - 0.4), tuple(hi + 0.4)
-    return f, lo, hi, placed, max_cut + smooth
+    return f, lo, hi, placed, max_cut + smooth + 2 * max_up
 
 
 def build(spec, step=0.08, inspect=True):
@@ -445,10 +507,11 @@ def build(spec, step=0.08, inspect=True):
     V, F, specks = mesh.drop_specks(V, F)
     seconds = time.time() - t0
     volume = mesh.signed_volume(V, F)
-    stones, carats = [], []
+    stones, carats, stone_materials = [], [], []
     for s, st in placed:
         for gem, frame in st.stones:
             stones.append((frame.to_world(gem.V), gem.F))
+            stone_materials.append(s.material)
             carats.append(gem.carat(s.material))
     sizes = describe_size(d)
     weight = metal_weight(volume, spec.metal)
@@ -470,7 +533,8 @@ def build(spec, step=0.08, inspect=True):
         "grid_step_mm": step,
         "evaluated_fraction": fraction,
     }
-    result = BuildResult(metal=(V, F), stones=stones, stats=stats, spec=spec, sdf=f)
+    result = BuildResult(metal=(V, F), stones=stones, stats=stats, spec=spec, sdf=f,
+                         stone_materials=stone_materials)
     if inspect:
         from . import checks
         result.issues = checks.inspect(result)

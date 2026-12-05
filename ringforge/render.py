@@ -29,6 +29,7 @@ def _rotation(azimuth_deg, elevation_deg):
 
 
 def render(metal, stones=(), color=(1.0, 0.77, 0.34), size=256, azimuth=-35, elevation=25,
+           stone_colors=None,
            background=(244, 242, 238)):
     """Return a PIL image of the ring. metal = (V, F); stones = [(V, F), ...]."""
     R = _rotation(azimuth, elevation)
@@ -68,7 +69,8 @@ def render(metal, stones=(), color=(1.0, 0.77, 0.34), size=256, azimuth=-35, ele
             zbuf.ravel()[pix_s[closer]] = z[winner[closer]]
             img.reshape(-1, 3)[pix_s[closer]] = shade[winner[closer]]
 
-    for SV, SF in stones:                         # stones: real triangles
+    tints = list(stone_colors) if stone_colors else [(0.86, 0.93, 1.0)] * len(stones)
+    for (SV, SF), tint in zip(stones, tints):     # stones: real triangles
         Q = SV @ R.T
         su, sv, sz = to_px(Q)
         for tri in SF:
@@ -78,7 +80,7 @@ def render(metal, stones=(), color=(1.0, 0.77, 0.34), size=256, azimuth=-35, ele
                 continue
             n /= np.linalg.norm(n)
             bright = 0.55 + 0.45 * abs(n @ light) + 0.4 * max(n @ half, 0) ** 20
-            col = np.clip(np.array([0.86, 0.93, 1.0]) * bright, 0, 1)
+            col = np.clip(np.array(tint) * bright, 0, 1)
             xs, ys, zs = su[tri], sv[tri], sz[tri]
             x0, x1 = int(max(xs.min(), 0)), int(min(xs.max() + 1, size))
             y0, y1 = int(max(ys.min(), 0)), int(min(ys.max() + 1, size))

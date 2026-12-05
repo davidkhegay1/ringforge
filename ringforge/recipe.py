@@ -32,12 +32,13 @@ GRAMMAR = """Grammar (one command per line; # starts a comment):
 
     command   positional          keys
     ring      -                   size width thickness profile
+                                  wave (mm the band swings sideways, 0-2) waves (1-8)
     metal     metal name          price (won per gram)  cast (after | in_place)
     stone     -                   size material setting prongs count angle offset
                                   (one line per stone)
     hole      -                   radius angle offset   (one line per hole)
     pattern   grooves|hammered|   the pattern's settings (count, depth, ...)
-              voronoi
+              voronoi|vines       (vines = raised branch with leaves: leaves height seed)
     morph     -                   -          (blend the two patterns around the ring)
     engrave   "text"              side depth
     pierced   -                   count radius
@@ -85,9 +86,10 @@ def _strip_comment(line):
     return line
 
 
-_INT_KEYS = {"prongs", "count", "dents", "cells", "seed"}
+_INT_KEYS = {"prongs", "count", "dents", "cells", "seed", "waves", "leaves"}
 _KEYS = {
-    "ring": {"size": str, "width": float, "thickness": float, "profile": str},
+    "ring": {"size": str, "width": float, "thickness": float, "profile": str,
+             "wave": float, "waves": int},
     "metal": {"price": float, "cast": str},
     "stone": {"size": float, "material": str, "setting": str, "prongs": int, "count": int,
               "angle": float, "offset": float},
@@ -208,7 +210,8 @@ def to_text(spec, title=None):
     """Write a RingSpec as a recipe. parse(to_text(spec)) gives back the same spec."""
     lines = [f"# {title}"] if title else []
     lines.append(f"ring size={str(spec.size).replace(' ', '')} width={_num(spec.width)} "
-                 f"thickness={_num(spec.thickness)} profile={spec.profile}")
+                 f"thickness={_num(spec.thickness)} profile={spec.profile}"
+                 + (f" wave={_num(float(spec.wave))} waves={spec.waves}" if spec.wave else ""))
     lines.append(f"metal {spec.metal}" + (f" price={_num(spec.price_per_g)}" if spec.price_per_g else "")
                  + (" cast=in_place" if spec.cast_in_place else ""))
     for s in spec.stones:

@@ -42,6 +42,7 @@ STONE_PRICE_PER_CT = {
     "emerald": (300_000, 3_000_000),
     "amethyst": (20_000, 100_000),
     "opal": (50_000, 600_000),
+    "tourmaline": (50_000, 500_000),
 }
 # won, (low, high): rough assumptions for a small workshop
 LABOUR = {
