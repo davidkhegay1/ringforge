@@ -207,9 +207,11 @@ def test_app_analyses_photos_and_mixes(monkeypatch, tmp_path):
                                      client=FakeClient(GOOD, GOOD))
     assert "(claude)" in a and "(claude)" in b
     # AI mix without a key: a clear message, no crash
-    pics, msg, texts = app.ai_mix(a, b, "anything", "")
-    assert pics == [] and "needs an Anthropic API key" in msg
-    pics, msg, texts = app.ai_mix(a, b, "same ring", "", client=FakeClient(GOOD))
+    pics, msg, texts, chosen = app.ai_mix(a, b, "anything", "")
+    assert pics == [] and "needs an API key" in msg
+    pics, msg, texts, chosen = app.ai_mix(a, b, "same ring", "", ring_photo(), None,
+                                          client=FakeClient(GOOD))
+    assert chosen == texts[0]
     assert len(pics) == 1 and "| from | recipe line |" in msg and texts
     assert "sk-" not in msg
 
@@ -248,3 +250,65 @@ def test_api_errors_are_described_without_the_key():
 def test_a_rose_gold_band_is_not_a_ruby():
     spec, _ = reference.analyse_builtin(ring_photo((205, 95, 80)))
     assert spec.stones == []
+
+
+# ---------------------------------------------------------------------------
+# Gemini adapter (fake HTTP, never the network)
+# ---------------------------------------------------------------------------
+
+class FakeHTTP:
+    """Stands in for urllib's urlopen: records the request, answers with Gemini JSON."""
+
+    def __init__(self, *answers, status=None):
+        self.answers, self.status, self.requests = list(answers), status, []
+
+    def __call__(self, req, timeout=None):
+        import io
+        import json
+        import urllib.error
+        self.requests.append(req)
+        if self.status:
+            raise urllib.error.HTTPError(req.full_url, self.status, "Too Many Requests", {}, None)
+        body = {"candidates": [{"content": {"parts": [{"text": self.answers.pop(0)}]}}]}
+
+        class R(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        return R(json.dumps(body).encode())
+
+
+def test_gemini_keys_are_recognised():
+    assert reference.provider("AIzaSyFakeKey") == "gemini"
+    assert reference.provider("sk-ant-fake") == "claude"
+
+
+def test_gemini_adapter_translates_the_request_and_the_answer():
+    import json
+    http = FakeHTTP(BAD, GOOD)
+    client = reference.GeminiClient("AIza-test-key", urlopen=http)
+    spec, notes, mode = reference.analyse(ring_photo(), client=client)
+    assert mode == "claude" and spec.metal == "gold18k" and "Gemini" in notes[-1]
+    first = json.loads(http.requests[0].data)
+    assert "Grammar" in first["system_instruction"]["parts"][0]["text"]
+    assert first["contents"][0]["parts"][0]["inline_data"]["mime_type"] == "image/jpeg"
+    assert http.requests[0].get_header("X-goog-api-key") == "AIza-test-key"
+    assert "gemini-2.5-flash" in http.requests[0].full_url
+    retry = json.loads(http.requests[1].data)["contents"]
+    assert [c["role"] for c in retry] == ["user", "model", "user"]
+
+
+def test_gemini_free_limit_message():
+    client = reference.GeminiClient("AIza-test-key", urlopen=FakeHTTP(status=429))
+    spec, notes, mode = reference.analyse(ring_photo(), client=client)
+    assert mode == "built-in" and "free daily limit" in notes[0]
+
+
+def test_ai_mix_sends_both_photos():
+    client = FakeClient(GOOD)
+    reference.mix_with_claude(client, "a", "b", "leaves of A", images=(ring_photo(), ring_photo()))
+    content = client.requests[0]["messages"][0]["content"]
+    assert [c["type"] for c in content][:4] == ["text", "image", "text", "image"]
+    assert "Not possible" in client.requests[0]["system"]

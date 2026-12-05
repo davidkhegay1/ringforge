@@ -46,6 +46,8 @@ from .sizes import METALS
 from .gems import STONES
 
 MODEL = os.environ.get("RINGFORGE_MODEL", "claude-sonnet-5-5")
+GEMINI_MODEL = os.environ.get("RINGFORGE_GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 MAX_TRIES = 3
 
 
@@ -65,14 +67,15 @@ def find_key(typed=""):
     """
     if typed and typed.strip():
         return typed.strip(), "typed in the app"
-    if os.environ.get("ANTHROPIC_API_KEY", "").strip():
-        return os.environ["ANTHROPIC_API_KEY"].strip(), "ANTHROPIC_API_KEY"
+    for var in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY"):
+        if os.environ.get(var, "").strip():
+            return os.environ[var].strip(), var
     for path in dotenv_paths():
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 for line in fh:
                     name, _, value = line.strip().partition("=")
-                    if name.strip() == "ANTHROPIC_API_KEY" and value.strip():
+                    if name.strip() in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY") and value.strip():
                         return value.strip().strip('"').strip("'"), ".env file"
     return None, None
 
@@ -80,6 +83,11 @@ def find_key(typed=""):
 def describe_error(e):
     """A short, safe description of an exception for the user (never contains the key)."""
     name = type(e).__name__
+    if isinstance(e, GeminiError):
+        hint = {400: "the request or key was not accepted", 403: "the key is not valid here",
+                404: f"model {GEMINI_MODEL!r} was not found (set RINGFORGE_GEMINI_MODEL)",
+                429: "the free daily limit is used up; try later"}
+        return f"Gemini API error {e.status_code}: {hint.get(e.status_code, 'see the message')}"
     if type(e).__module__.startswith("anthropic"):
         status = getattr(e, "status_code", None)
         hint = {401: "the key is not valid", 403: "the key may not access this model",
@@ -91,13 +99,98 @@ def describe_error(e):
     return f"unexpected error ({name})"
 
 
+def provider(key):
+    """Which AI service a key belongs to: Google keys start with "AIza", Anthropic's with "sk-"."""
+    return "gemini" if key and key.strip().startswith("AIza") else "claude"
+
+
 def make_client(key):
-    """An Anthropic client, or None when the SDK is not installed."""
+    """A client for the key's service (Claude or Gemini), or None if it can't be made."""
+    if provider(key) == "gemini":
+        return GeminiClient(key)
     try:
         import anthropic
     except ImportError:
         return None
-    return anthropic.Anthropic(api_key=key)
+    client = anthropic.Anthropic(api_key=key)
+    client.label, client.model = "Claude", MODEL
+    return client
+
+
+class GeminiError(Exception):
+    """An HTTP error from the Gemini API (status_code like the Anthropic SDK's errors)."""
+
+    def __init__(self, status_code, message):
+        super().__init__(f"HTTP {status_code}: {message}")
+        self.status_code = status_code
+
+
+class GeminiClient:
+    """Google Gemini behind the same small interface as the Anthropic SDK.
+
+    ask_for_recipe() only calls client.messages.create(model, max_tokens, system, messages)
+    and reads response.content[i].text, so this adapter translates that call into one
+    request to the Gemini REST API (generateContent), using only the standard library:
+      - system      -> system_instruction
+      - "assistant" -> role "model"
+      - an image block {"type": "image", "source": {"data": base64}} -> inline_data
+    Google's free tier covers the Flash text models (images can be sent to them), with
+    daily limits; on the free tier Google may use the requests to improve its products.
+    """
+    label = "Gemini"
+
+    def __init__(self, key, model=GEMINI_MODEL, urlopen=None):
+        self.key, self.model = key, model
+        self._urlopen = urlopen
+        self.messages = self                       # so client.messages.create(...) works
+
+    @staticmethod
+    def _parts(content):
+        if isinstance(content, str):
+            return [{"text": content}]
+        parts = []
+        for block in content:
+            if block.get("type") == "image":
+                src = block["source"]
+                parts.append({"inline_data": {"mime_type": src["media_type"], "data": src["data"]}})
+            else:
+                parts.append({"text": block.get("text", "")})
+        return parts
+
+    def create(self, model=None, max_tokens=1200, system="", messages=()):
+        import json
+        import urllib.error
+        import urllib.request
+        body = {"system_instruction": {"parts": [{"text": system}]},
+                "contents": [{"role": "model" if m["role"] == "assistant" else "user",
+                              "parts": self._parts(m["content"])} for m in messages],
+                "generationConfig": {"maxOutputTokens": max(max_tokens, 8192)}}
+        name = model if model and model.startswith("gemini") else self.model
+        req = urllib.request.Request(GEMINI_URL.format(model=name),
+                                     data=json.dumps(body).encode(), method="POST",
+                                     headers={"Content-Type": "application/json",
+                                              "x-goog-api-key": self.key})
+        opener = self._urlopen or urllib.request.urlopen
+        try:
+            with opener(req, timeout=90) as resp:
+                data = json.loads(resp.read().decode())
+        except urllib.error.HTTPError as e:
+            raise GeminiError(e.code, e.reason) from None
+        parts = (data.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
+        text = "".join(p.get("text", "") for p in parts)
+        return _Response(text)
+
+
+class _Block:
+    type = "text"
+
+    def __init__(self, text):
+        self.text = text
+
+
+class _Response:
+    def __init__(self, text):
+        self.content = [_Block(text)]
 
 
 # ---------------------------------------------------------------------------
@@ -322,8 +415,17 @@ Values
 - flush and channel stones need band width >= size + 0.8 and thickness >= 0.61 * size + 0.4
 - channel: count 1-30 stones in a row
 - pattern defaults: {patterns}; pattern depth must be at most thickness - 0.8
-- morph needs exactly two pattern lines
+- morph needs exactly two pattern lines (cut patterns only)
+- a wavy band: ring ... wave=0.6 waves=3 (stones and patterns follow the wave)
+- leaves and branches: pattern vines leaves=12 height=0.5 (raised relief; band width >= 2)
+- green stones: tourmaline or emerald; blue: sapphire or topaz; purple: amethyst
 Keep it simple: one ring line, one metal line, then stones, holes, patterns.
+
+What RingForge cannot make (yet): stones that are not round brilliants (raw crystals,
+emerald cut, marquise, oval, pear), crescent moons or other free-form ornaments, open
+(split) bands, several metals in one ring. When the user asks for one of these, choose the
+closest thing RingForge CAN make and say so plainly in your bullet points, in a line that
+starts with "Not possible:".
 """
 
 
@@ -373,15 +475,19 @@ def _image_block(img):
                                         "data": base64.b64encode(buf.getvalue()).decode()}}
 
 
-def analyse_with_claude(client, img, model=MODEL):
-    """Returns (spec, notes)."""
+def analyse_with_claude(client, img, model=None):
+    """Returns (spec, notes). Works with Claude or Gemini (see make_client)."""
+    model = model or getattr(client, "model", MODEL)
     content = [_image_block(img), {"type": "text", "text":
                "This is a reference photo of a ring. In at most 5 short bullet points, say "
                "what you see (metal colour, band shape and width, stones and settings, surface "
-               "texture). Then write the closest RingForge recipe in one ```ring code block."}]
+               "texture, ornaments such as leaves), with a 'Not possible:' line for anything "
+               "RingForge can't make. Then write the closest RingForge recipe in one ```ring "
+               "code block."}]
     spec, text, attempts = ask_for_recipe(client, content, grammar_help(), model)
     seen = text.split("```")[0].strip()
-    notes = [seen, f"*Read by Claude ({model}); recipe accepted on try {attempts}.*"]
+    label = getattr(client, "label", "Claude")
+    notes = [seen, f"*Read by {label} ({model}); recipe accepted on try {attempts}.*"]
     return spec, notes
 
 
@@ -398,7 +504,8 @@ def analyse(img, key=None, client=None):
             return spec, notes, "claude"
         except RecipeError as e:
             spec, notes = analyse_builtin(img)
-            return spec, ["⚠️ Claude's recipe did not pass the checks (" + "; ".join(e.problems[1:3])
+            label = getattr(client, "label", "Claude")
+            return spec, [f"⚠️ {label}'s recipe did not pass the checks (" + "; ".join(e.problems[1:3])
                           + "), so this is the built-in analysis."] + notes, "built-in"
         except Exception as e:          # network, invalid key, rate limit, ...
             spec, notes = analyse_builtin(img)
@@ -408,18 +515,28 @@ def analyse(img, key=None, client=None):
     return spec, notes, "built-in"
 
 
-def mix_with_claude(client, recipe_a, recipe_b, instruction, model=MODEL):
-    """AI mixing assistant: two recipes + an instruction -> one checked recipe.
+def mix_with_claude(client, recipe_a, recipe_b, instruction, model=None, images=(None, None)):
+    """AI mixing assistant: two recipes (+ their photos, if any) + an instruction -> one
+    checked recipe. The photos matter: a recipe can't say "leaves" or "wavy" unless the
+    model can see what the user means.
 
     Returns (spec, explanation, attempts).
     """
-    content = [{"type": "text", "text":
+    model = model or getattr(client, "model", MODEL)
+    content = []
+    for name, img in zip("AB", images):
+        if img is not None:
+            content += [{"type": "text", "text": f"Photo of design {name}:"}, _image_block(img)]
+    content += [{"type": "text", "text":
                 f"Design A:\n```ring\n{recipe_a}\n```\n\nDesign B:\n```ring\n{recipe_b}\n```\n\n"
                 f"Make ONE new ring that mixes them. What the user wants: "
                 f"{instruction.strip() or 'a balanced mix of both'}\n"
-                "First explain in at most 4 short bullet points what you took from A, what "
-                "from B, and what you changed to make it manufacturable. Then give the recipe "
-                "in one ```ring code block."}]
+                "Follow the user's wish as closely as RingForge allows; the photos show what "
+                "the designs really look like (the recipes are only rough readings of them). "
+                "First explain in at most 5 short bullet points what you took from A, what "
+                "from B, what you changed to make it manufacturable, and a line starting with "
+                "'Not possible:' for anything RingForge can't make. Then give the recipe in one "
+                "```ring code block."}]
     spec, text, attempts = ask_for_recipe(client, content, grammar_help(), model)
     return spec, text.split("```")[0].strip(), attempts
 
