@@ -1,8 +1,8 @@
-# A wavy silver band with a raised branch of leaves, a green tourmaline in four prongs
-# and two small sapphires sunk flush on either side
-ring size=13호 width=3.2 thickness=1.8 wave=0.6 waves=3
+# Inspired by a leaf-and-vine ring: a long green tourmaline in four prongs on a wavy silver
+# band with a raised branch of leaves, and a small blue marquise on each side
+ring size=13호 width=3 thickness=1.9 wave=0.5 waves=3
 metal silver925
-stone size=6 material=tourmaline setting=prong prongs=4
-stone size=2 material=sapphire setting=flush angle=40
-stone size=2 material=sapphire setting=flush angle=-40
-pattern vines leaves=12 height=0.5
+stone size=9 material=tourmaline setting=prong prongs=4 cut=emerald ratio=2
+stone size=4.5 material=sapphire setting=prong prongs=4 cut=marquise ratio=2 orient=across angle=48
+stone size=4.5 material=sapphire setting=prong prongs=4 cut=marquise ratio=2 orient=across angle=-48
+pattern vines leaves=14 height=0.5
