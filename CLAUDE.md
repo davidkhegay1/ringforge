@@ -55,8 +55,10 @@ Deadline: Dec 6, 2026 23:59 (planned submission Dec 5). License: MIT.
   and photo style description). scikit-image and trimesh only in tests, as independent
   references.
 - AI features (bring your own key): the API key comes from the user only: the app's
-  password field (kept in that browser tab's memory) or the `ANTHROPIC_API_KEY`
-  environment variable / `.env` in the repository root. It is never written to disk,
+  password field (kept in that browser tab's memory) or the `ANTHROPIC_API_KEY` /
+  `GEMINI_API_KEY` environment variable / `.env` in the repository root. Claude and Google
+  Gemini (free tier, REST via the standard library) are both supported; the key's prefix
+  picks the service. It is never written to disk,
   recipes or logs. Every AI answer must pass the recipe parser before it reaches the engine. The
   app must work fully without a key. Tests use a fake model and never call the real API.
 - Anything adapted from elsewhere gets a source comment AND an entry in the README

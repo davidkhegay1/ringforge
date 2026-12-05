@@ -1,6 +1,6 @@
 # RingForge progress
 
-_Last updated: Dec 6, 2026, morning_
+_Last updated: Dec 6, 2026, 05:30_
 
 ## Status
 
@@ -30,7 +30,8 @@ approximate price, and reference-photo analysis with style mixing. BYOK hybrid f
 | `.ring` recipe language (stone/hole lines) | `ringforge/recipe.py`, `examples/` | done Dec 4 |
 | Merge: union, morph, breed | `ringforge/merge.py` | done Dec 4 |
 | Web app: Editor, Finger size, Recipe, Mix designs, How it works | `app.py` | done Dec 4 |
-| Tests (151), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 5 |
+| Tests (158), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 5; +7 on Dec 6 |
+| Dec 6 night (David's feedback) | finger, reference, engine, app | KS size rule, Gemini key, wavy band, vines, tourmaline, photos in AI mix |
 | README (new features, BYOK, changes from proposal, screenshots) | `README.md` | done Dec 5; submission-checker fixes Dec 6 |
 
 ## Next
@@ -46,11 +47,28 @@ approximate price, and reference-photo analysis with style mixing. BYOK hybrid f
    for the professor's questions.
 5. Stretch only if everything else is done: try-on on a hand photo.
 
+## Dec 6 night: David's feedback
+
+- Finger size: a 56 mm thread is 13호 in Korean shops (KS table: 호 = circumference − 43),
+  RingForge said ~15.5호 (it used C/π as the ring diameter). Fixed for photo and thread.
+- Finger photo gave 26호 and then a bare "Error" on re-upload: could not reproduce here
+  (several formats tried). Added readable errors, tighter snapping limits and a fallback to
+  the raw clicks if snapping changes the width by > 4 %. Waiting for David's photo and the
+  terminal traceback.
+- AI mix ignored "leaves / wavy / green gem": it only saw recipe text, and the engine had
+  no wavy band, leaves or green stone. Now: photos go to the AI, `wave`/`waves`, raised
+  `vines` pattern, `tourmaline`, coloured stones, and a "Not possible:" line for what the
+  engine can't build (raw crystals, marquise stones, crescent moons).
+- David asked for free AI: Google Gemini (free tier for the Flash text models; image
+  generation has no free tier) added as a second key option, auto-detected by the `AIza`
+  prefix, via REST with the standard library. Not yet tested with a real key.
+
 ## Open problems
 
 - The built-in photo analysis is reliable for metal colour only; stones and texture are
   guesses (honestly labelled in the app and README). Not measured on real labelled photos.
-- The AI path was tested only with a fake model (no key in the development container).
+- The AI paths (Claude and Gemini) were tested only with fake models (no key here); David
+  can test Gemini for free.
 - No real 3D print.
 
 ## Known numbers

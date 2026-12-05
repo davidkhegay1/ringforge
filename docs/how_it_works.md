@@ -121,8 +121,14 @@ so they are snapped first:
 * each finger click moves to the strongest edge along the line through both clicks, with
   a parabola through the peak for sub-pixel accuracy.
 
-Example: finger 17.00 mm wide, clicks 2–3 px off → 17.32 mm (14호, wrong) without
-snapping, 16.98 mm (13호, right) with it. Korean size: 호 = 3 (d − 13.0) + 1.
+**From width to 호.** Circumference C = π × width. Korean shops use the KS table, which has
+two columns: finger circumference C = 호 + 43 mm, and ring inner diameter
+d = 13.0 + (호 − 1)/3 mm. So 호 = C − 43: a thread of 56 mm → 13호 → a ring of 17.00 mm
+inner diameter. (56/π = 17.8 mm is more than 17.00 mm: the table already includes how much
+a finger squeezes and the comfort of a worn ring.)
+
+Example: finger 17.00 mm wide (53.4 mm around = 10호), clicks 2–3 px off → 17.32 mm
+(11호, wrong) without snapping, 16.98 mm (10호, right) with it.
 
 ### 8. Reference photos
 
@@ -132,7 +138,8 @@ below 0.16 → white metal, hue 18–60° → gold); diamond = a compact blob of
 contrasty facets on top of the ring; texture = energy and coherence of the fine detail
 (structure tensor): smooth, lines → grooves, all directions → hammered.
 
-**With a key** (BYOK): the photo and the recipe grammar go to Claude; the answer must pass
+**With a key** (BYOK): Claude (`sk-ant-…` key) or Gemini (`AIza…` key, Google's free
+tier; the key decides which). The photo and the recipe grammar go to the AI; the answer must pass
 the parser and rules. If it fails, the error list is sent back (up to 3 tries in total),
 then the built-in analysis is used. The **AI mix** works the same way with two recipes and
 your instruction, and shows which recipe line came from A, B, or is new.

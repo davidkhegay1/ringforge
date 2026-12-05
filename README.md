@@ -40,17 +40,17 @@ designs. No CAD library is used.
 |---|---|
 | **3D ring editor** | The band is shown "unrolled" as a flat strip: click it to add a stone in **prongs**, a **bezel** or **flush**, or a **hole**; click a stone to move it (around the ring and across the band), resize it, change the stone type or the prongs, or delete it. Every change rebuilds the 3D model in about 2 s |
 | **Can it be made?** | After every change: ✅ / ❌ with plain-language problems and how to fix them. Stones or holes too close, a weak spot in the band (less than 65 % of the metal left at some angle), cast-in-place with platinum (1800 °C) or with heat-sensitive stones (emerald, opal, topaz…), soft stones in daily-wear rings, big stones in soft silver, heads on the palm side, bands too thin for the metal, parts not connected. Problem stones are circled in red on the map; the band can be coloured by strength in 3D |
-| **Finger size** | Photo of the hand next to any **bank card** (85.60 × 53.98 mm): click 4 corners and the 2 finger edges → Korean size (호) with a likely range. Works on tilted photos (homography), and the clicks snap to the real edges with sub-pixel accuracy. Or wrap a thread: length / π = diameter |
+| **Finger size** | Photo of the hand next to any **bank card** (85.60 × 53.98 mm): click 4 corners and the 2 finger edges → Korean size (호) with a likely range. Works on tilted photos (homography), and the clicks snap to the real edges with sub-pixel accuracy. Or wrap a thread around the finger. Sizes follow the Korean KS table used by shops: 호 = finger circumference − 43 mm (56 mm → 13호) |
 | **Approximate price** | A range in won: metal at the Dec 1, 2026 Korean market price (editable), casting loss, stones per carat, setting labour per stone, finishing, engraving, holes |
-| **Reference photos and mixing** | Upload two ring photos (e.g. from Pinterest). **Free built-in analysis** (metal colour, main stone, texture) or, with your own Anthropic API key, **Claude** reads them. Then mix: union, morph, breed 6 children, or **✨ AI mix** ("the stone of A on the hammered band of B"). Every AI answer must pass the same recipe parser and rules; failed answers are sent back with the errors (up to 3 tries) |
+| **Reference photos and mixing** | Upload two ring photos (e.g. from Pinterest). **Free built-in analysis** (metal colour, main stone, texture) or, with your own key, an AI reads them: **Claude** (Anthropic key) or **Gemini** (Google key, free tier). Then mix: union, morph, breed 6 children, or **✨ AI mix** ("the stone of A on the hammered band of B"), which sees both photos and says plainly what RingForge can't make. Every AI answer must pass the same recipe parser and rules; failed answers are sent back with the errors (up to 3 tries) |
 
 **Engine and tools**
 
 | | |
 |---|---|
-| **Gemstones** | Round brilliant stones (exact polyhedra), any number, anywhere on the band. 10 materials (natural and lab diamond, moissanite, sapphire, ruby, CZ, topaz, emerald, amethyst, opal) with density, hardness and heat tolerance. Carat estimate: a 6.5 mm diamond = 1.04 ct |
+| **Gemstones** | Round brilliant stones (exact polyhedra), any number, anywhere on the band. 11 materials (natural and lab diamond, moissanite, sapphire, ruby, CZ, topaz, emerald, amethyst, opal, green tourmaline) with density, hardness, heat tolerance and their own colour in 3D. Carat estimate: a 6.5 mm diamond = 1.04 ct |
 | **Ring sizes** | Korean 호 everywhere in the app (`13호`); the recipe language also accepts `US7`, `JP14`, `17.3mm`, `c54` |
-| **Surface** | Grooves, hammered texture, Voronoi cells, engraved text (Korean too), pierced holes, and a **morph** that turns one pattern into another around the ring |
+| **Surface and shape** | Grooves, hammered texture, Voronoi cells, a **raised branch with leaves** (vines), engraved text (Korean too), pierced holes, a **wavy band** that swings from side to side, and a **morph** that turns one pattern into another around the ring |
 | **Recipe language** | A whole design in a few lines of text (`.ring` files): easy to share, edit and keep in Git. Every mistake is reported with its line number |
 | **Exports** | Watertight binary STL for the metal and, separately, the stones; GLB for 3D viewers; the `.ring` recipe |
 | **Web app and command line** | A browser UI (5 tabs) and `python -m ringforge` for scripts |
@@ -110,24 +110,33 @@ check           ✅ Can be made, ⚠️ 1 thing(s) to consider
    [warning] Weak spot at 30°: Keep at least 65 % of the band: smaller holes or stones there, or a wider band.
 ```
 
-### Optional: Claude features with your own API key (BYOK)
+### Optional: AI features with your own key (BYOK): Claude or free Gemini
 
-Everything works without a key. A key only adds Claude's photo reading and the ✨ AI mix.
-Two ways to give one:
+Everything works without a key. A key only adds AI photo reading and the ✨ AI mix.
+RingForge recognises the key: `sk-ant-…` is Anthropic (Claude), `AIza…` is Google
+(Gemini). **Gemini has a free tier:** get a key without a credit card at
+[aistudio.google.com](https://aistudio.google.com) → *Get API key* (daily limits apply,
+and on the free tier Google may use the requests to improve its products). Ways to give a key:
 
-* paste it into the **API key** field on the *Mix designs* tab. It stays in that browser
-  tab only and is sent only to Anthropic with your requests; **🗑 Forget key** clears it;
+* paste it into the **AI key** field on the *Mix designs* tab. It stays in that browser
+  tab only and is sent only to Anthropic or Google with your requests; **🗑 Forget key**
+  clears it;
 * or set it in the terminal before starting the app:
   `export ANTHROPIC_API_KEY=sk-ant-...` (macOS / Linux) or
   `$env:ANTHROPIC_API_KEY="sk-ant-..."` (Windows PowerShell);
-* or create a file `.env` next to `app.py` with `ANTHROPIC_API_KEY=sk-ant-...`
-  (`.env` is in `.gitignore`, so it is never committed).
+* or create a file `.env` next to `app.py` with `ANTHROPIC_API_KEY=sk-ant-...` or
+  `GEMINI_API_KEY=AIza...` (`.env` is in `.gitignore`, so it is never committed).
 
 RingForge never writes the key to disk, a recipe or a log. Tips: create a separate key for
 RingForge in the Anthropic Console, set a **monthly spend limit** there, and delete the
 key in the Console if you think it leaked. One photo analysis is one request with one image
-(a few thousand tokens; more if Claude needs a retry). The model can be changed with the environment variable
-`RINGFORGE_MODEL` (default `claude-sonnet-5-5`).
+(a few thousand tokens; more if the AI needs a retry). The models can be changed with the
+environment variables `RINGFORGE_MODEL` (default `claude-sonnet-5-5`) and
+`RINGFORGE_GEMINI_MODEL` (default `gemini-2.5-flash`). Gemini is called through its REST
+API with Python's standard library, so it needs no extra package.
+
+Note: the AI turns photos into **recipes**, not pictures. An image generator can paint a
+ring that can't be built; RingForge only gives you rings it can model, check and export.
 
 ## The recipe language
 
@@ -142,17 +151,17 @@ stone size=2.2 material=lab_diamond setting=flush angle=-30
 
 | Command | Settings |
 |---|---|
-| `ring` | `size` (`13호`, `US7`, `17.3mm`…) `width` `thickness` `profile` (flat / rounded) |
+| `ring` | `size` (`13호`, `US7`, `17.3mm`…) `width` `thickness` `profile` (flat / rounded) `wave` (mm the band swings sideways, 0–2) `waves` (1–8) |
 | `metal NAME` | `price` (won per gram) `cast` (after / in_place). Names: `silver925` `gold14k` `gold18k` `platinum950` |
 | `stone` (one line per stone) | `size` `material` `setting` (prong / bezel / flush / channel) `prongs` `count` (channel) `angle` (degrees around the ring, 0 = top) `offset` (mm across the band) |
 | `hole` (one line per hole) | `radius` `angle` `offset` |
-| `pattern KIND` | grooves: `count depth width` · hammered: `dents radius depth seed` · voronoi: `cells line depth seed` |
+| `pattern KIND` | grooves: `count depth width` · hammered: `dents radius depth seed` · voronoi: `cells line depth seed` · vines (raised): `leaves height seed` |
 | `morph` | blend the first pattern into the second around the ring |
 | `engrave "TEXT"` | `side` (inside / outside) `depth` |
 | `pierced` | `count` `radius` |
 
 Materials: `diamond` `lab_diamond` `moissanite` `sapphire` `ruby` `cz` `topaz` `emerald`
-`amethyst` `opal`. Mistakes are all reported at once, with line numbers:
+`amethyst` `opal` `tourmaline`. Mistakes are all reported at once, with line numbers:
 
 ```text
 line 1: ring has no setting 'widht' (use size, width, thickness, profile)
@@ -207,7 +216,10 @@ flowchart LR
    is the finger's width. Before that, each card side is found at 24 places and fitted
    with a line (the lines cross at the corners, which also handles rounded card corners),
    and the finger clicks move to the strongest brightness edge along the measuring line.
-   Korean size: 호 = 3 (d − 13.0) + 1.
+   Circumference C = π × width. Korean shops' KS table gives the size from the finger's
+   circumference, 호 = C − 43 (56 mm → 13호), and the ring's inner diameter from the size,
+   d = 13.0 + (호 − 1)/3 (13호 → 17.00 mm). The two columns don't satisfy C = π d: the table
+   already includes how much a finger squeezes and the comfort of a worn ring.
 10. **Reading a photo without AI:** background = median border colour; ring = pixels that
     differ from it; metal = median hue and saturation (low saturation = white metal);
     diamond = a compact blob of colourless, high-contrast facets on top; texture = energy
@@ -251,9 +263,9 @@ only 39 % of the blocks evaluated, with the same inside/outside result at every 
 The 1.04 ct estimate for a 6.5 mm diamond agrees with the jewelers' rule of thumb
 (D² × depth × 0.0061 = 1.02 ct) within 2 %.
 
-**Finger measurement:** on a synthetic photo taken at an angle (a 17.00 mm finger), clicks
-that were 2–3 px off gave 17.32 mm (14호, wrong) without snapping and **16.98 mm (13호,
-right)** with snapping.
+**Finger measurement:** on a synthetic photo taken at an angle (a finger 17.00 mm wide =
+53.4 mm around = 10호), clicks that were 2–3 px off gave 17.32 mm (11호, wrong) without
+snapping and **16.98 mm (10호, right)** with snapping.
 
 ## Changes from the proposal
 
@@ -264,7 +276,7 @@ right)** with snapping.
 | Weight and cost | Price **range in won** at the Dec 1, 2026 market price, with stones and labour |
 | Ring size from a photo | **Finger size** from a photo with a bank card, or from a thread |
 | US / KR / JP sizes | **Korean 호** in the app (other formats still accepted in recipes) |
-| Photo merge analyzer + AI merge assistant | Built-in photo analysis (free) + Claude with the user's own key (**BYOK**), AI mix with validate-and-retry and a change view |
+| Photo merge analyzer + AI merge assistant | Built-in photo analysis (free) + Claude or Gemini (free tier) with the user's own key (**BYOK**), AI mix that sees both photos, with validate-and-retry and a change view |
 | Own marching cubes | Own **marching tetrahedra** (no ambiguous cases, watertight by construction) |
 
 **Success criteria from the proposal**
@@ -286,7 +298,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-151 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
+158 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
 (sphere, Pappus' theorem, groove volume) and independent libraries (scikit-image's
 marching cubes and trimesh are used **only in tests and prototypes**, as references). The
 editor logic, the homography (against a known camera), edge snapping (against sub-pixel
@@ -316,9 +328,9 @@ ringforge/
   render.py     software z-buffer renderer for thumbnails
   __main__.py   command line
 app.py          Gradio web app: Editor, Finger size, Recipe, Mix designs, How it works
-examples/       8 example .ring designs
+examples/       9 example .ring designs
 benchmarks/     accuracy and speed measurements
-tests/          151 tests
+tests/          158 tests
 docs/           images, how_it_works.md, proposals v1 and v2
 prototypes/     early experiments (height-map engine, first SDF gem test)
 ```
@@ -332,13 +344,16 @@ prototypes/     early experiments (height-map engine, first SDF gem test)
 * The finger photo sees only the finger's width, not its depth or how soft it is, so the
   result is a range of about ±1 호.
 * The built-in photo analysis only reads metal colour, one main stone and the surface
-  texture, and can be wrong on busy backgrounds; Claude (with a key) reads the whole design.
+  texture, and can be wrong on busy backgrounds; Claude or Gemini (with a key) reads the
+  whole design.
 * Trying the ring on with the camera (AR) was not built.
 * Meshes are dense (0.2–1.2 million triangles, 10–60 MB STL files). A mesh simplification
   step would shrink them.
 * Marching tetrahedra slightly rounds sharp metal edges (stones stay exact). Dual
   contouring would keep them sharp.
-* Only round brilliant stones. Other cuts (oval, princess, emerald) are also convex
+* No free-form ornaments (crescent moons, flowers) beyond the vines relief, and no open
+  (split) bands.
+* Only round brilliant stones. Other cuts (oval, princess, emerald, raw crystals) are also convex
   polyhedra and would fit the same seat-cutting method.
 
 ## Development and AI assistance
@@ -371,9 +386,11 @@ reviewed and tested by the author, and every algorithm is explained in
   *Picbreeder*, CHI 2008 (interactive evolution).
 
 **Data**
-* Ring sizes: Korean KS "new gauge" = Japanese JIS S 4700 (1호 = 13.0 mm inner diameter,
-  +1/3 mm per size), e.g. [calculab.net/ring-size](https://calculab.net/ring-size/); US
-  scale (Wikipedia, *Ring size*).
+* Ring sizes: Korean KS table as used by Korean shops: finger circumference = 호 + 43 mm,
+  ring inner diameter = 13.0 + (호 − 1)/3 mm (the same diameters as Japanese JIS S 4700),
+  e.g. [tools.devcomma.com/calculators/ring-size](https://tools.devcomma.com/calculators/ring-size)
+  and [calculab.net/ring-size](https://calculab.net/ring-size/); US scale (Wikipedia,
+  *Ring size*).
 * Bank card size: ISO/IEC 7810 ID-1, 85.60 × 53.98 mm.
 * Metal prices: Korean market quotes of Dec 1, 2026 (대한공인금거래소, as reported by
   Korean news): 24K gold 683,000 won per 돈 (3.75 g), platinum 265,200 won,
@@ -390,7 +407,8 @@ reviewed and tested by the author, and every algorithm is explained in
   connected components), [Pillow](https://python-pillow.org) (HPND, images and text),
   [Gradio](https://gradio.app) (Apache-2.0, web UI).
 * Optional: [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python)
-  (MIT) and the Claude API, only with the user's own key.
+  (MIT) and the Claude API, or the [Gemini API](https://ai.google.dev) (Google, REST,
+  called with the standard library), only with the user's own key.
 * Tests, benchmarks and prototypes only: [pytest](https://pytest.org) (MIT),
   [scikit-image](https://scikit-image.org) (BSD), [trimesh](https://trimesh.org) (MIT).
 * README images: [three.js](https://threejs.org) (MIT) and
