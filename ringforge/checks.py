@@ -46,7 +46,81 @@ class Issue:
 
     def markdown(self):
         icon = {"error": "❌", "warning": "⚠️", "info": "ℹ️"}[self.level]
-        return f"{icon} **{self.title}**  \n{self.why}  \n➜ {self.fix}"
+        text = f"{icon} **{self.title}**  \n{self.why}  \n➜ {self.fix}"
+        lesson = learn_for(self.title)
+        if lesson:
+            why, pro = lesson
+            text += f"\n\n> 🎓 **Why jewellers care:** {why}"
+            if pro:
+                text += f"  \n> 🛠 **In professional jewellery CAD:** {pro}"
+        return text
+
+
+# RingForge is a trainer: every problem also teaches the workshop idea behind it, and how
+# professional jewellery CAD (MatrixGold, RhinoGold, 3Design, ...) deals with it. Matched on
+# the start of an issue's title, in this order.
+LESSONS = [
+    (("Stones can't be cast in place", "won't survive casting"),
+     "In lost-wax casting the wax ring is buried in plaster, the wax is burned out at about "
+     "700 °C and molten metal is poured in. Stones set in the wax go through all of that; "
+     "heat-sensitive stones crack or change colour.",
+     "Stones are marked as set in the wax or set by hand after polishing; most workshops set "
+     "coloured stones by hand."),
+    (("The band is thin",),
+     "Thin metal bends, wears through and breaks when the ring is resized. Gold and platinum "
+     "bands are usually at least 1.2 mm thick, silver at least 1.4 mm.",
+     "A wall-thickness analysis colours every area thinner than the limit before the model "
+     "is sent to print."),
+    (("Stone", "heavy for such a narrow band"),
+     "A big head on a thin band works like a lever: the band bends right under the head.",
+     "Designers taper the band (wider and thicker under the head) with sweep or profile tools."),
+    (("Silver prongs",),
+     "Prongs are thin wires; sterling silver is much softer than gold, so its prongs bend open "
+     "and the stone can fall out.",
+     "Head and prong builders let you set prong thickness and count; big stones usually get "
+     "4-6 prongs of about 0.8-1.0 mm in gold or platinum."),
+    (("Stone", "is on the palm side"),
+     "The palm side hits handles, tables and bags all day: heads there get knocked and "
+     "stones get lost.", ""),
+    (("scratches easily",),
+     "Everyday dust contains quartz (Mohs 7): anything softer than 7 gets scratched and dull "
+     "over time.", ""),
+    (("Flush setting is risky",),
+     "In a flush (gypsy) setting the jeweller hammers metal over the stone's edge; soft or "
+     "brittle stones can chip.", ""),
+    (("Stone", "Hole", "Pierced"),
+     "Every stone needs metal around its seat. Seats that overlap cut away the metal that "
+     "should hold the stones; jewellers keep at least 0.2-0.4 mm between them.",
+     "Gem-on-surface and pavé tools place stones with a minimum gap automatically."),
+    (("Many holes",),
+     "Every hole removes metal from the band; many of them make a ring that bends easily.", ""),
+    (("Weak spot", "The band is cut almost through"),
+     "A ring bends and breaks at its weakest cross-section, and resizing stretches exactly "
+     "there.",
+     "Thickness and section analysis shows these spots; designers add metal or move the "
+     "feature."),
+    (("The ring falls apart",),
+     "Parts that don't touch with enough metal can't be cast as one piece; they fall off.", ""),
+    (("The 3D model has holes",),
+     "3D printers and casting houses need closed (watertight) models.",
+     "Professional CAD exports closed solids; meshes are checked and repaired before printing."),
+]
+
+
+def learn_for(title):
+    """(why jewellers care, how pro CAD handles it) for an issue title, or None."""
+    for keys, why, pro in LESSONS:
+        if keys == ("Stone", "Hole", "Pierced"):
+            if "too close" in title:
+                return why, pro
+            continue
+        if len(keys) == 2 and keys[0] == "Stone":
+            if title.startswith("Stone") and keys[1] in title:
+                return why, pro
+            continue
+        if any(title.startswith(k) or k in title for k in keys):
+            return why, pro
+    return None
 
 
 def _footprint(stone):

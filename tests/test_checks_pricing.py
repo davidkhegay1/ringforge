@@ -171,3 +171,24 @@ def test_price_estimate():
     assert "₩" in pricing.markdown(est)
     assert pricing.estimate(r, price_per_g=1.0)["lines"][0][1] == pytest.approx(
         r.stats["metal_weight_g"] * 1.1)
+
+
+def test_every_issue_teaches_something():
+    from ringforge.checks import learn_for
+    titles = ["Stone 2 and hole 1 are too close", "Weak spot at 40°", "Silver prongs may not hold stone 1",
+              "Opal (stone 1) scratches easily", "Stone 1 is heavy for such a narrow band",
+              "The band is thin for Sterling silver 925", "Emerald (stone 1) won't survive casting",
+              "Stones can't be cast in place in platinum", "The ring falls apart into 2 pieces"]
+    for t in titles:
+        assert learn_for(t), t
+
+
+def test_metal_comparison_keeps_the_volume():
+    from ringforge import pricing, recipe
+    from ringforge.ring import build
+    r = build(recipe.parse("ring size=13호 width=3 thickness=1.8\nmetal gold14k\n"), step=0.2,
+              inspect=False)
+    md = pricing.compare_metals(r)
+    v = r.stats["metal_volume_mm3"]
+    assert f"{v * 20.7 / 1000:.2f} g" in md and f"{v * 10.36 / 1000:.2f} g" in md
+    assert "← yours" in md.split("14k gold")[1].split("\n")[0]

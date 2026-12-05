@@ -64,11 +64,12 @@ STYLE_BUTTONS = {"💎 Solitaire": "solitaire", "✨ Three stones": "three_stone
 HEADER_HTML = """
 <div class="rf-hero">
   <div class="rf-title">💍 RingForge</div>
-  <div class="rf-tag">Design a ring that can really be made. Every change is checked in plain
-  words, priced in won, and exported as a 3D file for printing or casting.</div>
+  <div class="rf-tag">A jewellery-design trainer for beginners. Try a ring idea and see, after
+  every change, whether a workshop could make it, why not, what it would cost in won, and
+  how professional CAD would do it. Export the 3D files for printing or casting.</div>
   <div class="rf-steps">
     <span>① Measure your finger</span><span>② Design or mix a style</span>
-    <span>③ Fix what RingForge flags</span><span>④ Download the 3D files</span>
+    <span>③ Learn from what RingForge flags</span><span>④ Download the 3D files</span>
   </div>
 </div>"""
 CSS = """
@@ -173,7 +174,8 @@ def run(spec, step, weak=False, price_per_g=None):
         "summary": summary_html(result, est),
         "verdict": "## " + checks.summary(issues),
         "issues": "\n\n".join(i.markdown() for i in issues) or "Nothing to fix. 👍",
-        "price": pricing.markdown(est),
+        "price": pricing.markdown(est) + "\n\n#### ⚖️ The same ring in other metals\n" +
+                 pricing.compare_metals(result, price_per_g),
         "stats": stats_markdown(result.stats, spec),
     }
 
@@ -545,7 +547,8 @@ def build_ui():
                         with gr.Accordion("⚠️ What to fix", open=True, elem_classes="rf-step"):
                             fix_btn = gr.Button("✨ Fix it for me", variant="primary", size="sm")
                             issues_md = gr.Markdown()
-                        with gr.Accordion("₩ Price details", open=False, elem_classes="rf-step"):
+                        with gr.Accordion("₩ Price details and other metals", open=False,
+                                          elem_classes="rf-step"):
                             price = gr.Number(0, label="Metal price per gram in ₩ (0 = market "
                                                        f"price of {pricing.PRICE_DATE}; press Enter)")
                             price_md = gr.Markdown()
@@ -885,6 +888,10 @@ def build_ui():
                 use_b.click(lambda t: t, chosen, b_text)
                 chosen_to_editor.click(open_in_editor, [chosen, weak, price],
                                        [tabs] + outs + ring_controls)
+
+            with gr.Tab("🎓 Jeweller's school", id="school"):
+                with open(os.path.join(HERE, "docs", "jewellers_school.md"), encoding="utf-8") as fh:
+                    gr.Markdown(fh.read())
 
             with gr.Tab("📖 How it works", id="how"):
                 with open(os.path.join(HERE, "docs", "how_it_works.md"), encoding="utf-8") as fh:

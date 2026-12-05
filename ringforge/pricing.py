@@ -101,3 +101,40 @@ def markdown(est):
             "| | won |\n|---|---|\n" + rows +
             f"\n\n*Metal at {est['price_per_g']:,.0f} won/g (market price of {est['date']}, editable). "
             "Stone and labour prices are rough assumptions, not a quote; before VAT and shop margin.*")
+
+
+METAL_NOTES = {
+    "silver925": "Cheapest, bright white. Soft: prongs bend and the band scratches; it tarnishes "
+                 "(darkens) and needs polishing now and then.",
+    "gold14k": "58.5 % gold. Harder and cheaper than 18k, so it is the usual choice for "
+               "everyday rings in Korea.",
+    "gold18k": "75 % gold: a deeper yellow and a bit softer than 14k; costs more per gram.",
+    "platinum950": "Naturally white and does not tarnish, but heavy (very dense) and cast at "
+                   "about 1800 °C, so stones are always set afterwards.",
+}
+
+
+def compare_metals(result, price_per_g=None):
+    """The same design in every metal: weight, price range and what each metal is like.
+
+    The volume doesn't change, only the density and the price per gram:
+    weight = volume (mm³) x density (g/cm³) / 1000. Example: 250.8 mm³ is 2.60 g of
+    silver (10.36) and 5.19 g of platinum (20.7).
+    Returns markdown.
+    """
+    from .sizes import METALS
+    spec, st = result.spec, result.stats
+    est = estimate(result, price_per_g)
+    metal_now = est["lines"][0][1]
+    others = est["low"] - metal_now, est["high"] - metal_now
+    rows = []
+    for key, m in METALS.items():
+        grams = st["metal_volume_mm3"] * m["density"] / 1000
+        cost = grams * CASTING_LOSS * METAL_PRICE_PER_G[key]
+        mark = " ← yours" if key == spec.metal else ""
+        rows.append(f"| **{m['name']}**{mark} | {grams:.2f} g | ₩{cost:,.0f} | "
+                    f"₩{others[0] + cost:,.0f} – {others[1] + cost:,.0f} | {METAL_NOTES[key]} |")
+    return ("| Metal | Weight | Metal cost | Whole ring | What it is like |\n"
+            "|---|---|---|---|---|\n" + "\n".join(rows) +
+            f"\n\n*Same design, same volume ({st['metal_volume_mm3']:.0f} mm³); market prices of "
+            f"{PRICE_DATE}.*")
