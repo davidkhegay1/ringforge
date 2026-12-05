@@ -189,3 +189,23 @@ def smooth_union(a, b, k):
         return np.minimum(a, b)
     h = np.maximum(k - np.abs(a - b), 0.0) / k
     return np.minimum(a, b) - h * h * k / 4
+
+
+def convex_prism(P, polygon, z0, z1):
+    """A vertical prism: a convex polygon (2D points, counter-clockwise) from z0 to z1.
+
+    Distance-like value: the largest of the edge-line distances and the two caps. Exact
+    inside, a small underestimate just outside the corners (like the gem SDF).
+    Used for bezel cups around oval, marquise and emerald-cut stones.
+    """
+    P = np.asarray(P, float)
+    d = np.maximum(z0 - P[..., 2], P[..., 2] - z1)
+    poly = np.asarray(polygon, float)
+    q = np.roll(poly, -1, axis=0)
+    edge = q - poly
+    normals = np.stack([edge[:, 1], -edge[:, 0]], axis=1)
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    offsets = np.einsum("ij,ij->i", normals, poly)
+    for (nx, ny), off in zip(normals, offsets):
+        np.maximum(d, P[..., 0] * nx + P[..., 1] * ny - off, out=d)
+    return d

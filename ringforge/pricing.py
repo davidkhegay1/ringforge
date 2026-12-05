@@ -69,7 +69,7 @@ def estimate(result, price_per_g=None):
         n = s.count if s.setting == "channel" else 1
         ct = sum(next(carat_iter) for _ in range(n))
         lo, hi = STONE_PRICE_PER_CT[s.material]
-        name = STONES[s.material]["name"].lower()
+        name = STONES[s.material]["name"].lower() + ("" if s.cut == "round" else f" ({s.cut} cut)")
         label = f"Stone {i}: {n} × {s.size:g} mm {name} = {ct:.2f} ct" if n > 1 else \
             f"Stone {i}: {s.size:g} mm {name}, {ct:.2f} ct"
         lines.append((label, ct * lo, ct * hi))

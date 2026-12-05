@@ -32,8 +32,33 @@ class Setting:
     smooth: float = 0.4
 
 
-def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
-    """Solitaire: one round stone held by 4 or 6 prongs above the band.
+def prong_angles(gem, n):
+    """Where the prongs go around a stone (radians from local +x, the finger axis).
+
+    round       evenly spaced, offset by half a step (so none points straight along the ring)
+    oval        4: on the diagonals of its bounding box; 6: evenly spaced
+    emerald     4: at the four cut corners; 6: corners + the middle of the long sides
+    marquise    4: the two points + the two sides; 6: points + four on the sides
+    """
+    if gem.cut == "round" or (gem.cut == "oval" and n == 6):
+        return [np.pi / n + 2 * np.pi * k / n for k in range(n)]
+    hx, hy = gem.half_sizes
+    long_axis = np.pi / 2 if gem.along else 0.0
+    if gem.cut in ("oval", "emerald"):
+        c = np.arctan2(hy, hx)
+        out = [c, np.pi - c, np.pi + c, -c]
+        if n == 6:
+            out += [long_axis + np.pi / 2, long_axis - np.pi / 2]
+        return out
+    # marquise
+    out = [long_axis, long_axis + np.pi]
+    if n == 4:
+        return out + [long_axis + np.pi / 2, long_axis - np.pi / 2]
+    return out + [long_axis + s * np.pi / 2 + d for s in (1, -1) for d in (-0.35, 0.35)]
+
+
+def prong(Ri, t, w, D, n_prongs=6, gap=0.3, cut="round", ratio=1.0, along=True):
+    """One stone held by 4 or 6 prongs above the band (round or a fancy cut).
 
     All sizes follow the stone diameter D (examples for D = 6.5 mm on a US 7 band,
     Ri = 8.66, t = 1.7, w = 2.3):
@@ -46,22 +71,23 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
         gallery rail   capsules (radius >= 0.35 mm) linking the prongs at 55 % of the
                        pavilion depth
     """
-    gem = Gem(D)
+    gem = Gem(D, cut=cut, ratio=ratio, along=along)
     Ro = Ri + t
-    R = gem.R
-    pr = float(np.clip(0.065 * D, 0.35, 0.65))
+    size = 2 * gem.Rmin if cut != "round" else D    # prongs follow the stone's width
+    pr = float(np.clip(0.065 * max(size, 0.75 * D), 0.35, 0.65))
     gz = Ro + gap - gem.bottom
     frame = Frame((0.0, 0.0, gz), (0.0, 0.0, 1.0))
     bx = max(0.75 * (w / 2 - pr), 0.15)
-    by = 0.26 * D
+    by = 0.26 * (2 * gem.half_sizes[1])
     prongs, rail = [], []
     zr = gz + gem.bottom * 0.55
-    for k in range(n_prongs):
-        a = np.pi / n_prongs + 2 * np.pi * k / n_prongs
+    angles = prong_angles(gem, n_prongs)
+    for a in angles:
+        Ra = float(gem.radius_at(a))
         y_base = by * np.sin(a)
-        B = np.array([bx * np.cos(a), y_base, np.sqrt(Ro ** 2 - y_base ** 2) - 0.35])
-        M = np.array([(R + 0.12) * np.cos(a), (R + 0.12) * np.sin(a), gz])
-        T = np.array([(R - 0.045 * D) * np.cos(a), (R - 0.045 * D) * np.sin(a),
+        B = np.array([bx * np.cos(a), y_base, np.sqrt(max(Ro ** 2 - y_base ** 2, 1.0)) - 0.35])
+        M = np.array([(Ra + 0.12) * np.cos(a), (Ra + 0.12) * np.sin(a), gz])
+        T = np.array([(Ra - 0.045 * size) * np.cos(a), (Ra - 0.045 * size) * np.sin(a),
                       gz + gem.top * 0.55])
         prongs.append((B, M, T))
         rail.append(B + (M - B) * (zr - B[2]) / (M[2] - B[2]))
@@ -73,16 +99,19 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3):
         return lambda P: sdf.capsule(P, a, b, max(pr * 0.7, 0.35))
 
     parts = [make_prong(*p) for p in prongs]
-    parts += [make_rail(rail[k], rail[(k + 1) % n_prongs]) for k in range(n_prongs)]
+    order = np.argsort(np.mod(angles, 2 * np.pi))          # rail links neighbours around
+    rail = [rail[i] for i in order]
+    n = len(rail)
+    parts += [make_rail(rail[k], rail[(k + 1) % n]) for k in range(n)]
     seat = lambda P: gem.sdf(frame.to_local(P), grow=0.04)
-    half = R + pr + 0.3
+    hx, hy = gem.half_sizes
     top = max(gz + gem.top, gz + gem.top * 0.55 + pr) + 0.3
     return Setting(parts=parts, cutters=[seat], stones=[(gem, frame)],
-                   extent=(half, half, top), keep_out=0.0,
-                   smooth=float(np.clip(0.08 * D, 0.3, 0.6)))
+                   extent=(hx + pr + 0.3, hy + pr + 0.3, top), keep_out=0.0,
+                   smooth=float(np.clip(0.08 * size, 0.3, 0.6)))
 
 
-def bezel(Ri, t, w, D):
+def bezel(Ri, t, w, D, cut="round", ratio=1.0, along=True):
     """A stone sunk into a metal cup (bezel) whose rim curls slightly over the girdle.
 
         wall          max(0.6, 0.09 D) mm thick                     (D = 5: 0.6 mm)
@@ -90,29 +119,38 @@ def bezel(Ri, t, w, D):
         opening       92 % of the stone's width above it, so the rim holds the stone
         light hole    45 % of the girdle radius, straight through to the inside
     """
-    gem = Gem(D)
+    gem = Gem(D, cut=cut, ratio=ratio, along=along)
     Ro = Ri + t
     R = gem.R
     culet_z = max(Ro - 0.5 * t, Ri + 0.45)
     gz = culet_z - gem.bottom
     frame = Frame((0.0, 0.0, gz), (0.0, 0.0, 1.0))
-    wall = max(0.6, 0.09 * D)
-    tube_r = R + wall
-    z0 = np.sqrt(max(Ro ** 2 - tube_r ** 2, 1.0)) - 0.4         # reaches the band's surface
+    wall = max(0.6, 0.09 * 2 * gem.Rmin)
+    hx, hy = gem.half_sizes
+    z0 = np.sqrt(max(Ro ** 2 - (max(hx, hy) + wall) ** 2, 1.0)) - 0.4   # reaches the band
     lip = gz + gem.top * 0.35
-    tube = lambda P: sdf.cylinder(P, (0, 0, (z0 + lip) / 2), (0, 0, 1), tube_r, (lip - z0) / 2)
+    if cut == "round":
+        tube = lambda P: sdf.cylinder(P, (0, 0, (z0 + lip) / 2), (0, 0, 1), R + wall,
+                                      (lip - z0) / 2)
+        opening = lambda L: sdf.cylinder(L, (0, 0, gem.top + 1.0), (0, 0, 1), 0.92 * R, 1.5)
+    else:                       # a cup that follows the stone's outline, `wall` mm thick
+        cup = gem.outline_polygon(grow=wall)
+        top_hole = gem.outline_polygon(scale=0.92)
+        tube = lambda P: sdf.convex_prism(P, cup, z0, lip)
+        opening = lambda L: sdf.convex_prism(L, top_hole, gem.top - 0.5, gem.top + 2.5)
 
-    def cut(P):
+    def cut_(P):
         L = frame.to_local(P)
         c = gem.sdf(L, grow=0.04)
-        c = np.minimum(c, sdf.cylinder(L, (0, 0, gem.top + 1.0), (0, 0, 1), 0.92 * R, 1.5))
+        c = np.minimum(c, opening(L))
         hole_len = (gz - Ri + 1.0) / 2
-        c = np.minimum(c, sdf.cylinder(P, (0, 0, gz - hole_len), (0, 0, 1), 0.45 * R, hole_len))
+        c = np.minimum(c, sdf.cylinder(P, (0, 0, gz - hole_len), (0, 0, 1), 0.45 * gem.Rmin,
+                                       hole_len))
         return c
 
-    half = tube_r + 0.3
-    return Setting(parts=[tube], cutters=[cut], stones=[(gem, frame)],
-                   extent=(half, half, lip + 0.3), keep_out=0.0, smooth=0.6)
+    return Setting(parts=[tube], cutters=[cut_], stones=[(gem, frame)],
+                   extent=(hx + wall + 0.3, hy + wall + 0.3, lip + 0.3), keep_out=0.0,
+                   smooth=0.6)
 
 
 def channel(Ri, t, w, D, count=9):

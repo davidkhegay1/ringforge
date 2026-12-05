@@ -46,8 +46,58 @@ STONE_COLORS = {"diamond": (0.92, 0.96, 1.0), "lab_diamond": (0.92, 0.96, 1.0),
 STONE_DENSITY = {k: v["density"] for k, v in STONES.items()}
 
 
+CUTS = ("round", "oval", "marquise", "emerald")
+
+
+def outline_radius(phi, cut, a, b):
+    """Distance from the centre to the girdle outline in direction phi (radians).
+
+    The long axis (half length a) points along phi = 90 deg, the short one (half width b)
+    along phi = 0. Outlines:
+        round      circle of radius a (= b)
+        oval       ellipse: r = a b / sqrt((a cos phi)^2 + (b sin phi)^2)
+        marquise   two circular arcs meeting in points at both ends (a "boat"): each side is
+                   a circle through (+-b, 0) and the tips (0, +-a); its centre sits at
+                   c = (a^2 - b^2) / (2 b) on the other side, radius c + b
+        emerald    rectangle 2b x 2a with the four corners cut at 45 deg (25 % of b)
+    """
+    phi = np.asarray(phi, float)
+    ux, uy = np.cos(phi), np.sin(phi)
+    if cut == "round":
+        return np.full(phi.shape, a)
+    if cut == "oval":
+        return a * b / np.sqrt((a * ux) ** 2 + (b * uy) ** 2)
+    if cut == "marquise":
+        c = (a * a - b * b) / (2 * b)
+        rc = c + b
+        ax = np.abs(ux)
+        return -c * ax + np.sqrt((c * ax) ** 2 + rc * rc - c * c)
+    if cut == "emerald":
+        k = 0.25 * b
+        # convex polygon, counter-clockwise; distance along the ray to each edge line
+        poly = np.array([(b, -a + k), (b, a - k), (b - k, a), (-b + k, a), (-b, a - k),
+                         (-b, -a + k), (-b + k, -a), (b - k, -a)])
+        r = np.full(phi.shape, np.inf)
+        for i in range(len(poly)):
+            p, q = poly[i], poly[(i + 1) % len(poly)]
+            n = np.array([q[1] - p[1], p[0] - q[0]])
+            n = n / np.linalg.norm(n)
+            d = n @ p
+            nu = n[0] * ux + n[1] * uy
+            r = np.where(nu > 1e-9, np.minimum(r, d / np.where(nu > 1e-9, nu, 1)), r)
+        return r
+    raise ValueError(f"unknown cut {cut!r}; choose from {', '.join(CUTS)}")
+
+
 class Gem:
-    """A round brilliant stone of girdle diameter D (mm).
+    """A faceted stone: round brilliant, or a fancy shape (oval, marquise, emerald).
+
+    D is the stone's length (its diameter for a round stone). Fancy shapes are made from a
+    round brilliant whose width is D / ratio: every vertex keeps its height and its
+    fraction of the way out from the centre, but the girdle circle is replaced by the
+    shape's outline (outline_radius). The convex hull of those points is the stone, so its
+    facets, volume and carat weight come out of the same code as for round stones.
+    With along=True the long axis runs around the ring (local y), otherwise across it.
 
     Attributes
         V, F     the polyhedron's vertices and triangles (local coordinates)
@@ -57,12 +107,19 @@ class Gem:
         R        girdle radius D / 2
     """
 
-    def __init__(self, D, table=0.56, crown=0.15, girdle=0.03, pavilion=0.43, n_girdle=32):
+    def __init__(self, D, table=0.56, crown=0.15, girdle=0.03, pavilion=0.43, n_girdle=32,
+                 cut="round", ratio=1.0, along=True):
         if not 1.0 <= D <= 20.0:
             raise ValueError(f"stone size must be between 1 and 20 mm, got {D}")
-        self.D = float(D)
-        R, rt, g = D / 2, table * D / 2, girdle * D
-        ch, pd = crown * D, pavilion * D
+        if cut == "round":
+            ratio = 1.0
+        self.D, self.cut, self.ratio, self.along = float(D), cut, float(ratio), bool(along)
+        width = D / ratio
+        Dw = width                                   # the round stone we start from
+        R, rt, g = Dw / 2, table * Dw / 2, girdle * Dw
+        ch, pd = crown * Dw, pavilion * Dw
+        if cut != "round":
+            n_girdle = 64                            # fancy outlines need more girdle points
         verts = []
         for k in range(8):
             a = k * np.pi / 4
@@ -79,6 +136,12 @@ class Gem:
             verts.append((R * np.cos(a), R * np.sin(a), -g / 2))
         verts.append((0.0, 0.0, -g / 2 - pd))                                     # culet
         V = np.array(verts)
+        if cut != "round":                       # move every point onto the fancy outline
+            phi = np.arctan2(V[:, 1], V[:, 0]) - (0.0 if along else np.pi / 2)
+            frac = np.hypot(V[:, 0], V[:, 1]) / R
+            r = frac * outline_radius(phi, cut, D / 2, width / 2)
+            phi = phi + (0.0 if along else np.pi / 2)
+            V = np.stack([r * np.cos(phi), r * np.sin(phi), V[:, 2]], axis=1)
         hull = ConvexHull(V)
         F = hull.simplices.copy()
         # Make every triangle face outwards (away from the stone's centre).
@@ -91,7 +154,26 @@ class Gem:
         self.planes = np.unique(np.round(hull.equations, 9), axis=0)
         self.top = g / 2 + ch
         self.bottom = -g / 2 - pd
-        self.R = R
+        self.R = D / 2                               # largest girdle radius (half length)
+        self.Rmin = width / 2                        # smallest (half width)
+
+    def radius_at(self, phi):
+        """Girdle radius in direction phi (local, from the +x axis)."""
+        if self.cut == "round":
+            return np.full(np.shape(phi), self.R)
+        return outline_radius(np.asarray(phi) - (0.0 if self.along else np.pi / 2), self.cut,
+                              self.D / 2, self.Rmin)
+
+    def outline_polygon(self, n=72, scale=1.0, grow=0.0):
+        """The girdle outline as a convex polygon (n points, counter-clockwise), in mm."""
+        phi = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        r = self.radius_at(phi) * scale + grow
+        return np.stack([r * np.cos(phi), r * np.sin(phi)], axis=1)
+
+    @property
+    def half_sizes(self):
+        """(half size across the band, half size along the ring) in mm."""
+        return (self.Rmin, self.R) if self.along else (self.R, self.Rmin)
 
     @property
     def volume(self):

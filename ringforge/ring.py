@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import grid, marching, mesh, patterns, sdf, settings
-from .gems import STONE_COLORS, STONES, Frame
+from .gems import CUTS, STONE_COLORS, STONES, Frame
 from .sizes import METALS, describe_size, metal_weight, parse_size
 
 MIN_WALL = 0.8           # mm of metal that must remain under any cut (casting minimum)
@@ -48,13 +48,16 @@ class RingError(ValueError):
 
 @dataclass
 class Stone:
-    size: float = 6.5               # girdle diameter, mm
+    size: float = 6.5               # girdle diameter, mm (for fancy cuts: the length)
     material: str = "diamond"
     setting: str = "prong"          # prong | bezel | flush | channel
     prongs: int = 6                 # prong setting: 4 or 6
     count: int = 9                  # channel setting: number of stones
     angle: float = 0.0              # degrees around the ring (0 = top)
     offset: float = 0.0             # mm across the band
+    cut: str = "round"              # round | oval | marquise | emerald
+    ratio: float = 1.0              # fancy cuts: length / width (1.0-2.5)
+    orient: str = "along"           # fancy cuts: long side along the ring or across it
 
 
 @dataclass
@@ -217,6 +220,19 @@ def validate(spec):
         lo, hi = STONE_LIMITS[s.setting]
         if not lo <= s.size <= hi:
             problems.append(f"{tag}: a {s.setting} setting needs a stone of {lo:g}-{hi:g} mm, got {s.size}")
+        if s.cut not in CUTS:
+            problems.append(f"{tag}: unknown cut {s.cut!r}; choose from {', '.join(CUTS)}")
+        elif s.cut != "round":
+            if s.setting not in ("prong", "bezel"):
+                problems.append(f"{tag}: a {s.cut} cut needs a prong or bezel setting (flush and "
+                                "channel settings are for round stones)")
+            if not 1.0 <= s.ratio <= 2.5:
+                problems.append(f"{tag}: ratio (length / width) must be 1.0-2.5, got {s.ratio}")
+            elif s.size / s.ratio < 2.0:
+                problems.append(f"{tag}: the stone would be only {s.size / s.ratio:.1f} mm wide; "
+                                "fancy cuts need at least 2.0 mm")
+            if s.orient not in ("along", "across"):
+                problems.append(f"{tag}: orient must be along or across, got {s.orient!r}")
         if s.setting == "prong" and s.prongs not in (4, 6):
             problems.append(f"{tag}: prongs must be 4 or 6, got {s.prongs}")
         if not -180 <= s.angle <= 180:
@@ -351,10 +367,11 @@ def place(setting, angle, offset):
 
 
 def make_setting(stone, Ri, t, w, spec=None):
+    shape = dict(cut=stone.cut, ratio=stone.ratio, along=stone.orient != "across")
     if stone.setting == "prong":
-        s = settings.prong(Ri, t, w, stone.size, stone.prongs)
+        s = settings.prong(Ri, t, w, stone.size, stone.prongs, **shape)
     elif stone.setting == "bezel":
-        s = settings.bezel(Ri, t, w, stone.size)
+        s = settings.bezel(Ri, t, w, stone.size, **shape)
     elif stone.setting == "flush":
         s = settings.channel(Ri, t, w, stone.size, 1)
     else:

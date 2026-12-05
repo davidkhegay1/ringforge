@@ -173,3 +173,34 @@ def test_too_sharp_waves_and_bad_vines_are_rejected():
         validate(RingSpec(size="13호", width=3, thickness=1.8, wave=2.0, waves=8))
     with pytest.raises(RingError, match="height"):
         validate(RingSpec(size="13호", width=3, thickness=1.8, patterns=[Pattern("vines", {"height": 3})]))
+
+
+@pytest.mark.parametrize("cut,ratio", [("oval", 1.4), ("marquise", 2.0), ("emerald", 1.5)])
+def test_fancy_cut_stones(cut, ratio):
+    g = Gem(8, cut=cut, ratio=ratio)
+    hx, hy = g.half_sizes
+    assert hy == pytest.approx(4.0) and hx == pytest.approx(4.0 / ratio)
+    ext = g.V.max(0) - g.V.min(0)
+    assert ext[1] == pytest.approx(8.0, abs=0.05) and ext[0] == pytest.approx(8.0 / ratio, abs=0.05)
+    round_same_width = Gem(8 / ratio)
+    assert g.volume > round_same_width.volume              # longer than the round of its width
+    assert (g.sdf(np.zeros((1, 3))) < 0).all()             # centre is inside
+
+
+def test_fancy_cuts_build_and_round_trip():
+    from ringforge import recipe
+    text = ("ring size=13호 width=2.6 thickness=1.8\nmetal silver925\n"
+            "stone size=9 material=tourmaline setting=prong prongs=4 cut=emerald ratio=2\n"
+            "stone size=4 material=sapphire setting=bezel cut=marquise ratio=2 orient=across angle=35\n")
+    spec = recipe.parse(text)
+    assert recipe.parse(recipe.to_text(spec)) == spec
+    r = build(spec, step=0.14)
+    assert r.stats["watertight"] and len(r.stones) == 2
+
+
+def test_fancy_cut_rules():
+    with pytest.raises(RingError, match="prong or bezel"):
+        validate(RingSpec(size="13호", width=3, thickness=1.8,
+                          stones=[Stone(2, "cz", "flush", cut="oval", ratio=1.3)]))
+    with pytest.raises(RingError, match="ratio"):
+        validate(RingSpec(size="13호", stones=[Stone(8, "cz", "prong", cut="oval", ratio=3)]))

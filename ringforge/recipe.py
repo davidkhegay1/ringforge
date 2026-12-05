@@ -35,7 +35,8 @@ GRAMMAR = """Grammar (one command per line; # starts a comment):
                                   wave (mm the band swings sideways, 0-2) waves (1-8)
     metal     metal name          price (won per gram)  cast (after | in_place)
     stone     -                   size material setting prongs count angle offset
-                                  (one line per stone)
+                                  cut (round|oval|marquise|emerald) ratio orient
+                                  (one line per stone; size = length for fancy cuts)
     hole      -                   radius angle offset   (one line per hole)
     pattern   grooves|hammered|   the pattern's settings (count, depth, ...)
               voronoi|vines       (vines = raised branch with leaves: leaves height seed)
@@ -92,7 +93,7 @@ _KEYS = {
              "wave": float, "waves": int},
     "metal": {"price": float, "cast": str},
     "stone": {"size": float, "material": str, "setting": str, "prongs": int, "count": int,
-              "angle": float, "offset": float},
+              "angle": float, "offset": float, "cut": str, "ratio": float, "orient": str},
     "hole": {"radius": float, "angle": float, "offset": float},
     "engrave": {"side": str, "depth": float},
     "pierced": {"count": int, "radius": float},
@@ -219,8 +220,11 @@ def to_text(spec, title=None):
             f" count={s.count}" if s.setting == "channel" else "")
         place = (f" angle={_num(float(s.angle))}" if s.angle else "") + (
             f" offset={_num(float(s.offset))}" if s.offset else "")
+        shape = "" if s.cut == "round" else (
+            f" cut={s.cut} ratio={_num(float(s.ratio))}"
+            + (f" orient={s.orient}" if s.orient != "along" else ""))
         lines.append(f"stone size={_num(float(s.size))} material={s.material} "
-                     f"setting={s.setting}{extra}{place}")
+                     f"setting={s.setting}{extra}{shape}{place}")
     for h in spec.holes:
         lines.append(f"hole radius={_num(float(h.radius))} angle={_num(float(h.angle))}"
                      + (f" offset={_num(float(h.offset))}" if h.offset else ""))
