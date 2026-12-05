@@ -51,6 +51,61 @@ TOOLS = ["Select / move", "Add stone in prongs", "Add stone in a bezel",
          "Add flush stone", "Add hole"]
 NEW_STONE = {"Add stone in prongs": ("prong", 5.0), "Add stone in a bezel": ("bezel", 4.0),
              "Add flush stone": ("flush", 1.8)}
+STYLE_BUTTONS = {"💎 Solitaire": "solitaire", "✨ Three stones": "three_stone",
+                 "🌿 Leafy vine": "leafy_wave", "🔨 Hammered": "hammered",
+                 "✍️ Name band": "name_band", "💠 Channel row": "channel"}
+HEADER_HTML = """
+<div class="rf-hero">
+  <div class="rf-title">💍 RingForge</div>
+  <div class="rf-tag">Design a ring that can really be made. Every change is checked in plain
+  words, priced in won, and exported as a 3D file for printing or casting.</div>
+  <div class="rf-steps">
+    <span>① Measure your finger</span><span>② Design or mix a style</span>
+    <span>③ Fix what RingForge flags</span><span>④ Download the 3D files</span>
+  </div>
+</div>"""
+CSS = """
+.gradio-container {max-width: 1320px !important; margin: auto;}
+.rf-hero {padding: 22px 26px; border-radius: 18px; margin-bottom: 6px;
+  background: linear-gradient(120deg, #2b2118 0%, #5a4330 55%, #b08d57 100%); color: #fff8ec;}
+.rf-hero, .rf-hero * {color: #fff8ec !important;}
+.rf-title {font-size: 30px; font-weight: 750; letter-spacing: .3px;}
+.rf-tag {opacity: .92; margin-top: 4px; max-width: 760px; line-height: 1.45;}
+.rf-steps {display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px;}
+.rf-steps span {background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+  padding: 5px 12px; border-radius: 999px; font-size: 13px;}
+.rf-tabs button[role=tab] {font-size: 15px; font-weight: 600;}
+.rf-summary {display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; margin: 4px 0 6px;}
+.rf-verdict {flex: 1 1 260px; border-radius: 14px; padding: 14px 18px; font-size: 22px;
+  font-weight: 700; display: flex; flex-direction: column; justify-content: center;}
+.rf-verdict span {font-size: 14px; font-weight: 500; opacity: .85; margin-top: 2px;}
+.rf-verdict.ok {background: #e7f6ec; color: #17622f; border: 1px solid #b9e3c6;}
+.rf-verdict.warn {background: #fff6e0; color: #7a5500; border: 1px solid #f1d58c;}
+.rf-verdict.bad {background: #fde9e7; color: #8f1d14; border: 1px solid #f3b8b2;}
+.rf-cards {flex: 3 1 520px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;}
+.rf-card {background: var(--block-background-fill); border: 1px solid var(--border-color-primary);
+  border-radius: 14px; padding: 10px 14px;}
+.rf-card .k {font-size: 12px; text-transform: uppercase; letter-spacing: .6px; opacity: .6;}
+.rf-card .v {font-size: 21px; font-weight: 700; margin-top: 2px;}
+.rf-card .s {font-size: 12px; opacity: .7;}
+.rf-step {border-radius: 14px !important;}
+.rf-small {font-size: 13px; opacity: .75;}
+.rf-styles button {border-radius: 999px !important;}
+.rf-band img {border-radius: 10px;}
+@media (max-width: 760px) {.rf-cards {grid-template-columns: repeat(2, 1fr);}}
+"""
+
+
+def theme():
+    import gradio as gr
+    return gr.themes.Soft(primary_hue="amber", neutral_hue="stone", radius_size="lg",
+                          font=[gr.themes.GoogleFont("Inter"), "system-ui", "sans-serif"]).set(
+        block_title_background_fill="transparent", block_label_background_fill="transparent",
+        block_title_text_color="*neutral_700", block_label_text_color="*neutral_600",
+        block_title_padding="0", block_label_padding="0 0 4px 0",
+        block_title_text_weight="600")
+
+
 DEFAULT = RingSpec(size="13호", width=2.3, thickness=1.7, metal="gold14k",
                    stones=[Stone(6.0, "lab_diamond", "prong", 6)])
 
@@ -105,13 +160,43 @@ def run(spec, step, weak=False, price_per_g=None):
         fh.write(text)
     files.append(prefix + ".ring")
     issues = result.issues
+    est = pricing.estimate(result, price_per_g)
     return {
         "result": result, "glb": glb, "files": files, "recipe": text,
+        "summary": summary_html(result, est),
         "verdict": "## " + checks.summary(issues),
         "issues": "\n\n".join(i.markdown() for i in issues) or "Nothing to fix. 👍",
-        "price": pricing.markdown(pricing.estimate(result, price_per_g)),
+        "price": pricing.markdown(est),
         "stats": stats_markdown(result.stats, spec),
     }
+
+
+def summary_html(result=None, est=None, error=None):
+    """The big card at the top of the editor: can it be made, size, weight, price."""
+    if error is not None:
+        return ('<div class="rf-summary"><div class="rf-verdict bad">❌ This ring can\'t be built'
+                '<span>See “What to fix” below.</span></div></div>')
+    issues, st, spec = result.issues, result.stats, result.spec
+    errors = sum(i.level == "error" for i in issues)
+    warnings = sum(i.level == "warning" for i in issues)
+    if errors:
+        cls, head = "bad", "❌ Can't be made yet"
+        sub = f"{errors} problem(s) to fix" + (f", {warnings} warning(s)" if warnings else "")
+    elif warnings:
+        cls, head, sub = "warn", "✅ Can be made", f"{warnings} thing(s) to consider"
+    else:
+        cls, head, sub = "ok", "✅ Can be made", "all checks passed"
+    stones = (f"{st['stones']} stone(s) · {st['stone_carat_total']:.2f} ct" if st["stones"]
+              else "no stones")
+    cards = [("Size", f"{st['kr_size']:.0f}호", f"inner ⌀ {st['inner_diameter_mm']:.2f} mm"),
+             ("Metal", f"{st['metal_weight_g']:.2f} g", METALS[spec.metal]["name"]),
+             ("Stones", stones.split(" · ")[0], stones.split(" · ")[1] if st["stones"] else "—"),
+             ("Price", f"₩{est['low'] / 1e4:,.0f}–{est['high'] / 1e4:,.0f}만",
+              f"metal at ₩{est['price_per_g']:,.0f}/g")]
+    cells = "".join(f'<div class="rf-card"><div class="k">{k}</div><div class="v">{v}</div>'
+                    f'<div class="s">{s_}</div></div>' for k, v, s_ in cards)
+    return (f'<div class="rf-summary"><div class="rf-verdict {cls}">{head}<span>{sub}</span></div>'
+            f'<div class="rf-cards">{cells}</div></div>')
 
 
 def smoke():
@@ -387,11 +472,11 @@ def build_ui():
             res = out["result"]
             img = bandmap.draw(spec, selected, getattr(res, "cross_sections", None),
                                bad_elements(spec, res.issues))
-            main = [img, out["glb"], out["verdict"], out["issues"], out["price"], out["stats"],
+            main = [img, out["glb"], out["summary"], out["issues"], out["price"], out["stats"],
                     out["files"], out["recipe"]]
         except (RingError, RecipeError, ValueError) as e:
             img = bandmap.draw(spec, selected)
-            main = [img, None, "## ❌ This ring can't be built", problems_markdown(e), "", "", None,
+            main = [img, None, summary_html(error=e), problems_markdown(e), "", "", None,
                     recipe.to_text(spec)]
         return [spec, selected] + main + panel(spec, selected)
 
@@ -432,78 +517,93 @@ def build_ui():
 
     # uploaded photos are kept in Gradio's temporary folder; delete them after an hour
     with gr.Blocks(title="RingForge", delete_cache=(1800, 3600)) as ui:
-        gr.Markdown("# 💍 RingForge\nDesign a ring that can really be made: place stones and holes, "
-                    "and RingForge checks every change, in plain words, and estimates the price.")
+        gr.HTML(HEADER_HTML)
         spec_state = gr.State(DEFAULT)
         sel_state = gr.State(None)
-        with gr.Tabs() as tabs:
-            with gr.Tab("Editor", id="editor"):
-                with gr.Row():
-                    with gr.Column(scale=5):
-                        with gr.Row():
-                            size = gr.Dropdown(KR_SIZES, value=DEFAULT.size, allow_custom_value=True,
-                                               label="Ring size (호) · unsure? see Finger size")
-                            metal = gr.Dropdown(METAL_CHOICES, value=DEFAULT.metal, label="Metal")
+        with gr.Tabs(elem_classes="rf-tabs") as tabs:
+            with gr.Tab("💍 Design", id="editor"):
+                verdict = gr.HTML(elem_classes="rf-summary-wrap")
+                with gr.Row(equal_height=False):
+                    with gr.Column(scale=6, min_width=380):
+                        view = gr.Model3D(label="Your ring in 3D · drag to turn, scroll to zoom",
+                                          height=480, clear_color=(0.97, 0.96, 0.94, 1.0),
+                                          camera_position=(30, 65, None),
+                                          elem_classes="rf-viewer")
+                        weak = gr.Checkbox(False, label="Show strength colours on the band "
+                                                        "(green strong · yellow weaker · red weak)")
+                        gr.Markdown("**Start from a style**", elem_classes="rf-small")
+                        with gr.Row(elem_classes="rf-styles"):
+                            style_btns = [gr.Button(label, size="sm", variant="secondary")
+                                          for label in STYLE_BUTTONS]
+                        with gr.Accordion("⚠️ What to fix", open=True, elem_classes="rf-step"):
+                            issues_md = gr.Markdown()
+                        with gr.Accordion("₩ Price details", open=False, elem_classes="rf-step"):
+                            price = gr.Number(0, label="Metal price per gram in ₩ (0 = market "
+                                                       f"price of {pricing.PRICE_DATE}; press Enter)")
+                            price_md = gr.Markdown()
+                        with gr.Accordion("⬇️ Download for printing or casting", open=False,
+                                          elem_classes="rf-step"):
+                            stats_md = gr.Markdown()
+                            files = gr.File(label="Metal STL, stones STL, .ring recipe",
+                                            file_count="multiple")
+                            recipe_out = gr.Code(label="This design as a recipe", language=None)
+                    with gr.Column(scale=5, min_width=360):
+                        with gr.Accordion("① Size, metal and band", open=True, elem_classes="rf-step"):
+                            with gr.Row():
+                                size = gr.Dropdown(KR_SIZES, value=DEFAULT.size,
+                                                   allow_custom_value=True,
+                                                   label="Ring size (호) · unsure? see 📏 Finger size")
+                                metal = gr.Dropdown(METAL_CHOICES, value=DEFAULT.metal, label="Metal")
+                            with gr.Row():
+                                width = gr.Slider(1.5, 12, DEFAULT.width, step=0.1,
+                                                  label="Band width (mm)")
+                                thickness = gr.Slider(1.0, 4, DEFAULT.thickness, step=0.05,
+                                                      label="Band thickness (mm)")
                             profile = gr.Radio(["flat", "rounded"], value="flat", label="Band shape")
-                        with gr.Row():
-                            width = gr.Slider(1.5, 12, DEFAULT.width, step=0.1, label="Band width (mm)")
-                            thickness = gr.Slider(1.0, 4, DEFAULT.thickness, step=0.05,
-                                                  label="Band thickness (mm)")
-                        tool = gr.Radio(TOOLS, value="Select / move", label="Click the band map to…")
-                        band = gr.Image(type="pil", interactive=False,
-                                        label="Band map: the band unrolled flat (left-right = around "
-                                              "the ring, up-down = across it)")
-                        sel_md = gr.Markdown()
-                        with gr.Group(visible=False) as sel_box:
-                            with gr.Row():
-                                sel_angle = gr.Slider(-180, 180, 0, step=1,
-                                                      label="Position around the ring (°, 0 = top)")
-                                sel_offset = gr.Slider(-1, 1, 0, step=0.05, label="Across the band (mm)")
-                            with gr.Row():
-                                sel_size = gr.Slider(0.2, 12, 1, step=0.1, label="Size (mm)")
-                                sel_setting = gr.Dropdown(["prong", "bezel", "flush", "channel"],
-                                                          label="Setting")
-                            with gr.Row():
-                                sel_material = gr.Dropdown(STONE_CHOICES, label="Stone")
-                                sel_prongs = gr.Radio([4, 6], label="Prongs")
-                            with gr.Row():
-                                sel_cut = gr.Dropdown(["round", "oval", "marquise", "emerald"],
-                                                      label="Shape (cut)")
-                                sel_ratio = gr.Slider(1.0, 2.5, 1.5, step=0.05,
-                                                      label="Length / width")
-                            sel_delete = gr.Button("🗑 Delete", variant="stop", size="sm")
-                        with gr.Accordion("Surface and engraving", open=False):
+                        with gr.Accordion("② Stones and holes", open=True, elem_classes="rf-step"):
+                            tool = gr.Radio(TOOLS, value="Select / move",
+                                            label="Click the band below to…")
+                            band = gr.Image(type="pil", interactive=False, show_label=False,
+                                            elem_classes="rf-band")
+                            gr.Markdown("The band unrolled flat: left–right is around the finger "
+                                        "(0° = top, ±180° = palm side), up–down is across the band.",
+                                        elem_classes="rf-small")
+                            sel_md = gr.Markdown()
+                            with gr.Group(visible=False) as sel_box:
+                                with gr.Row():
+                                    sel_material = gr.Dropdown(STONE_CHOICES, label="Stone")
+                                    sel_cut = gr.Dropdown(["round", "oval", "marquise", "emerald"],
+                                                          label="Shape (cut)")
+                                with gr.Row():
+                                    sel_size = gr.Slider(0.2, 12, 1, step=0.1, label="Size (mm)")
+                                    sel_ratio = gr.Slider(1.0, 2.5, 1.5, step=0.05,
+                                                          label="Length / width")
+                                with gr.Row():
+                                    sel_setting = gr.Dropdown(["prong", "bezel", "flush", "channel"],
+                                                              label="Setting")
+                                    sel_prongs = gr.Radio([4, 6], label="Prongs")
+                                with gr.Row():
+                                    sel_angle = gr.Slider(-180, 180, 0, step=1,
+                                                          label="Position around the ring (°)")
+                                    sel_offset = gr.Slider(-1, 1, 0, step=0.05,
+                                                           label="Across the band (mm)")
+                                sel_delete = gr.Button("🗑 Remove", variant="stop", size="sm")
+                        with gr.Accordion("③ Surface, shape and engraving", open=False,
+                                          elem_classes="rf-step"):
                             with gr.Row():
                                 pattern = gr.Dropdown(["none", "grooves", "hammered", "voronoi",
                                                        "vines", FROM_RECIPE],
                                                       value="none",
                                                       label="Texture (vines = raised leaves)")
                                 depth = gr.Slider(0.08, 0.6, 0.2, step=0.01,
-                                                  label="Texture depth (mm; vines: half the height)")
+                                                  label="Depth (mm; vines: half the height)")
                             wave = gr.Slider(0, 1.5, 0, step=0.1,
                                              label="Wavy band: how far it swings sideways (mm)")
                             with gr.Row():
                                 text = gr.Textbox("", label="Engraving (press Enter; Korean works too)")
                                 side = gr.Radio(["inside", "outside"], value="inside", label="Side")
-                        cast = gr.Checkbox(False, label="Cast stones in place (cheaper; only "
-                                                        "heat-resistant stones, not in platinum)")
-                    with gr.Column(scale=5):
-                        verdict = gr.Markdown()
-                        view = gr.Model3D(label="3D preview (drag to rotate)", height=420,
-                                          clear_color=(0.96, 0.95, 0.93, 1.0),
-                                          camera_position=(30, 65, None))
-                        weak = gr.Checkbox(False, label="Colour the band by strength "
-                                                        "(green strong · yellow weakened · red weak)")
-                        with gr.Accordion("What to fix", open=True):
-                            issues_md = gr.Markdown()
-                        with gr.Accordion("Approximate price", open=True):
-                            price = gr.Number(0, label="Metal price per gram in ₩ (0 = market price "
-                                                       f"of {pricing.PRICE_DATE}; press Enter)")
-                            price_md = gr.Markdown()
-                        stats_md = gr.Markdown()
-                        files = gr.File(label="Downloads: metal STL, stones STL, .ring recipe",
-                                        file_count="multiple")
-                        recipe_out = gr.Code(label="This design as a recipe", language=None)
+                            cast = gr.Checkbox(False, label="Cast stones in place (cheaper; only "
+                                                            "heat-resistant stones, not in platinum)")
 
                 outs = [spec_state, sel_state, band, view, verdict, issues_md, price_md, stats_md,
                         files, recipe_out, sel_md, sel_box, sel_angle, sel_offset, sel_size,
@@ -540,7 +640,7 @@ def build_ui():
                 sel_delete.click(on_delete, [spec_state, sel_state, weak, price], outs)
                 ui.load(refresh, [spec_state, sel_state, weak, price], outs)
 
-            with gr.Tab("Finger size", id="finger"):
+            with gr.Tab("📏 Finger size", id="finger"):
                 photo_state = gr.State(None)
                 pts_state = gr.State([])
                 size_state = gr.State(None)
@@ -625,8 +725,11 @@ def build_ui():
                         + controls_for(spec))
             ring_controls = [size, width, thickness, profile, metal, cast, pattern, depth, text,
                              side, price, wave]
+            for btn, name in zip(style_btns, STYLE_BUTTONS.values()):
+                btn.click(lambda w_, p_, n=name: open_in_editor(read_example(n), w_, p_),
+                          [weak, price], [tabs] + outs + ring_controls)
 
-            with gr.Tab("Recipe", id="recipe"):
+            with gr.Tab("🧾 Recipe (advanced)", id="recipe"):
                 with gr.Row():
                     with gr.Column():
                         pick = gr.Dropdown(list(EXAMPLES), value="solitaire", label="Load an example")
@@ -658,7 +761,7 @@ def build_ui():
                 go2.click(from_recipe, [text_in, q2], [verdict2, view2, issues2, stats2, files2])
                 to_editor.click(open_in_editor, [text_in, weak, price], [tabs] + outs + ring_controls)
 
-            with gr.Tab("Mix designs", id="merge"):
+            with gr.Tab("✨ Inspiration & mixing", id="merge"):
                 child_texts = gr.State([])
                 gr.Markdown("### 1 · Reference photos (optional)\nUpload photos of two rings you "
                             "like (for example from Pinterest). RingForge turns each into a recipe. "
@@ -742,7 +845,7 @@ def build_ui():
                 chosen_to_editor.click(open_in_editor, [chosen, weak, price],
                                        [tabs] + outs + ring_controls)
 
-            with gr.Tab("How it works", id="how"):
+            with gr.Tab("📖 How it works", id="how"):
                 with open(os.path.join(HERE, "docs", "how_it_works.md"), encoding="utf-8") as fh:
                     gr.Markdown(fh.read())
     return ui
@@ -776,7 +879,7 @@ def serve(ui, host="127.0.0.1", port=7860):
 
     app = FastAPI()
     app.add_middleware(English)
-    app = gr.mount_gradio_app(app, ui, path="", ssr_mode=False)
+    app = gr.mount_gradio_app(app, ui, path="", ssr_mode=False, theme=theme(), css=CSS)
     print(f"Running on local URL:  http://{host}:{port}  (open it in your browser)")
     uvicorn.run(app, host=host, port=port, log_level="warning")
 

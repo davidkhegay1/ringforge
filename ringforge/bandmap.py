@@ -15,6 +15,8 @@ are often wider than the band; the map leaves room above and below the band for 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .gems import STONE_COLORS
+
 from .checks import _footprint
 from .sizes import parse_size
 
@@ -125,7 +127,8 @@ def draw(spec, selected=None, ratio=None, bad=()):
         cx, cy = to_px(spec, a, o)
         rx, ry = rad * ppm, rad * scale_y
         if kind == "stone":
-            fill = (205, 228, 250)
+            base = STONE_COLORS.get(obj.material, (0.8, 0.9, 1.0))
+            fill = tuple(int(255 * (0.55 * c + 0.45)) for c in base)     # lighter stone colour
             if obj.setting == "channel":
                 step = np.degrees((obj.size + 0.2) / (Ro - 0.3))
                 for k in range(obj.count):
@@ -134,7 +137,20 @@ def draw(spec, selected=None, ratio=None, bad=()):
                     d.ellipse([x - r, cy - obj.size / 2 * scale_y, x + r, cy + obj.size / 2 * scale_y],
                               fill=fill, outline=(90, 120, 160))
             else:
-                d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=fill, outline=(90, 120, 160), width=2)
+                if obj.cut != "round":                  # draw the stone's own shape and size
+                    half_along, half_across = obj.size / 2, obj.size / 2 / obj.ratio
+                    if obj.orient == "across":
+                        half_along, half_across = half_across, half_along
+                    sx, sy = half_along * ppm, half_across * scale_y
+                    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], outline=(200, 200, 200))
+                    box = [cx - sx, cy - sy, cx + sx, cy + sy]
+                    if obj.cut == "emerald":
+                        d.rectangle(box, fill=fill, outline=(90, 120, 160), width=2)
+                    else:
+                        d.ellipse(box, fill=fill, outline=(90, 120, 160), width=2)
+                else:
+                    d.ellipse([cx - rx, cy - ry, cx + rx, cy + ry], fill=fill,
+                              outline=(90, 120, 160), width=2)
                 if obj.setting == "prong":
                     for k in range(obj.prongs):
                         t = np.pi / obj.prongs + 2 * np.pi * k / obj.prongs
