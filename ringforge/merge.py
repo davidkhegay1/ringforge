@@ -124,6 +124,8 @@ def repair(spec):
             st.prongs = 4 if st.prongs == 4 else 6
     room = s.thickness - MIN_WALL - 0.05
     for p in s.patterns:
+        if "depth" not in PATTERN_DEFAULTS[p.kind]:       # raised patterns (vines) have none
+            continue
         depth = p.params.get("depth", PATTERN_DEFAULTS[p.kind]["depth"])
         p.params["depth"] = round(float(np.clip(depth, 0.08, room)), 3)
         for key in ("count", "dents", "cells"):

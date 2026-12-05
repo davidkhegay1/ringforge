@@ -26,7 +26,7 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from ringforge import bandmap, checks, finger, merge, pricing, recipe, reference, render
+from ringforge import autofix, bandmap, checks, finger, merge, pricing, recipe, reference, render
 from ringforge.gems import STONE_COLORS, STONES
 from ringforge.recipe import RecipeError
 from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
@@ -536,6 +536,7 @@ def build_ui():
                             style_btns = [gr.Button(label, size="sm", variant="secondary")
                                           for label in STYLE_BUTTONS]
                         with gr.Accordion("⚠️ What to fix", open=True, elem_classes="rf-step"):
+                            fix_btn = gr.Button("✨ Fix it for me", variant="primary", size="sm")
                             issues_md = gr.Markdown()
                         with gr.Accordion("₩ Price details", open=False, elem_classes="rf-step"):
                             price = gr.Number(0, label="Metal price per gram in ₩ (0 = market "
@@ -725,6 +726,15 @@ def build_ui():
                         + controls_for(spec))
             ring_controls = [size, width, thickness, profile, metal, cast, pattern, depth, text,
                              side, price, wave]
+            def on_fix(spec, weak_, price_):
+                fixed, changes, _ = autofix.fix(spec)
+                res = refresh(fixed, None, weak_, price_)
+                note = ("**✨ Fixed for you:**\n" + "\n".join(f"- {c}" for c in changes)
+                        if changes else "**Nothing to fix automatically.**")
+                res[5] = note + "\n\n---\n\n" + (res[5] or "")
+                return res + controls_for(fixed)
+            fix_btn.click(on_fix, [spec_state, weak, price], outs + ring_controls)
+
             for btn, name in zip(style_btns, STYLE_BUTTONS.values()):
                 btn.click(lambda w_, p_, n=name: open_in_editor(read_example(n), w_, p_),
                           [weak, price], [tabs] + outs + ring_controls)
