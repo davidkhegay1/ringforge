@@ -158,7 +158,8 @@ def click(spec, selected, tool, x_px, y_px):
     return spec, ("stone", len(spec.stones) - 1)
 
 
-def edit_selected(spec, selected, angle, offset, size, material, setting, prongs):
+def edit_selected(spec, selected, angle, offset, size, material, setting, prongs,
+                  cut=None, ratio=None):
     spec = copy.deepcopy(spec)
     if selected is None:
         return spec
@@ -170,6 +171,12 @@ def edit_selected(spec, selected, angle, offset, size, material, setting, prongs
             s.material = material
         if prongs:
             s.prongs = int(prongs)
+        if cut:
+            s.cut = cut
+            s.ratio = 1.0 if cut == "round" else float(ratio or 1.5)
+            if cut != "round" and s.setting not in ("prong", "bezel"):
+                s.setting, s.offset = "bezel", 0.0      # fancy cuts need a head
+                s.size = max(s.size, 2.0 * s.ratio)
         if setting and setting != s.setting:
             s.setting = setting
             lo, hi = STONE_LIMITS[setting]
@@ -344,7 +351,7 @@ def build_ui():
         if selected is None:
             return [gr.update(value="*Choose 'Select / move' and click a stone or hole on the band "
                                     "map to change it.*"), gr.update(visible=False)] + \
-                [gr.update()] * 3 + [hidden] * 3
+                [gr.update()] * 3 + [hidden] * 5
         kind, i = selected
         w = spec.width
         if kind == "stone":
@@ -359,7 +366,10 @@ def build_ui():
                     gr.update(value=s.size, minimum=lo, maximum=hi, label="Stone size (mm)"),
                     gr.update(value=s.material, visible=True),
                     gr.update(value=s.setting, visible=True),
-                    gr.update(value=s.prongs, visible=s.setting == "prong")]
+                    gr.update(value=s.prongs, visible=s.setting == "prong"),
+                    gr.update(value=s.cut, visible=True),
+                    gr.update(value=s.ratio if s.cut != "round" else 1.5,
+                              visible=s.cut != "round")]
         h = spec.holes[i]
         return [gr.update(value=f"### Hole {i + 1}"), gr.update(visible=True),
                 gr.update(value=h.angle),
@@ -367,7 +377,7 @@ def build_ui():
                           interactive=True),
                 gr.update(value=h.radius, minimum=0.2, maximum=round(max(w / 2 - 0.4, 0.21), 2),
                           label="Hole radius (mm)"),
-                hidden, hidden, hidden]
+                hidden, hidden, hidden, hidden, hidden]
 
     def refresh(spec, selected, weak, price):
         try:
@@ -456,6 +466,11 @@ def build_ui():
                             with gr.Row():
                                 sel_material = gr.Dropdown(STONE_CHOICES, label="Stone")
                                 sel_prongs = gr.Radio([4, 6], label="Prongs")
+                            with gr.Row():
+                                sel_cut = gr.Dropdown(["round", "oval", "marquise", "emerald"],
+                                                      label="Shape (cut)")
+                                sel_ratio = gr.Slider(1.0, 2.5, 1.5, step=0.05,
+                                                      label="Length / width")
                             sel_delete = gr.Button("🗑 Delete", variant="stop", size="sm")
                         with gr.Accordion("Surface and engraving", open=False):
                             with gr.Row():
@@ -492,7 +507,7 @@ def build_ui():
 
                 outs = [spec_state, sel_state, band, view, verdict, issues_md, price_md, stats_md,
                         files, recipe_out, sel_md, sel_box, sel_angle, sel_offset, sel_size,
-                        sel_material, sel_setting, sel_prongs]
+                        sel_material, sel_setting, sel_prongs, sel_cut, sel_ratio]
                 ring_inputs = [spec_state, sel_state, weak, price, size, width, thickness, profile,
                                metal, cast, pattern, depth, text, side, wave]
                 for c in (size, profile, metal, cast, pattern, side):
@@ -509,14 +524,14 @@ def build_ui():
                     return refresh(spec2, sel2, weak_, price_)
                 band.select(on_click, [spec_state, sel_state, tool, weak, price], outs)
 
-                def on_edit(spec, selected, weak_, price_, a, o, s, m, st, p):
-                    return refresh(edit_selected(spec, selected, a, o, s, m, st, p), selected,
-                                   weak_, price_)
+                def on_edit(spec, selected, weak_, price_, a, o, s, m, st, p, cu, ra):
+                    return refresh(edit_selected(spec, selected, a, o, s, m, st, p, cu, ra),
+                                   selected, weak_, price_)
                 edit_inputs = [spec_state, sel_state, weak, price, sel_angle, sel_offset, sel_size,
-                               sel_material, sel_setting, sel_prongs]
-                for c in (sel_angle, sel_offset, sel_size):
+                               sel_material, sel_setting, sel_prongs, sel_cut, sel_ratio]
+                for c in (sel_angle, sel_offset, sel_size, sel_ratio):
                     c.release(on_edit, edit_inputs, outs)
-                for c in (sel_material, sel_setting, sel_prongs):
+                for c in (sel_material, sel_setting, sel_prongs, sel_cut):
                     c.input(on_edit, edit_inputs, outs)
 
                 def on_delete(spec, selected, weak_, price_):

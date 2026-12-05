@@ -421,9 +421,17 @@ Values
 - green stones: tourmaline or emerald; blue: sapphire or topaz; purple: amethyst
 Keep it simple: one ring line, one metal line, then stones, holes, patterns.
 
-What RingForge cannot make (yet): stones that are not round brilliants (raw crystals,
-emerald cut, marquise, oval, pear), crescent moons or other free-form ornaments, open
-(split) bands, several metals in one ring. When the user asks for one of these, choose the
+- stone shapes: cut=round (default), oval, marquise (boat shape), emerald (rectangle with cut
+  corners; use it for long crystals and baguettes); ratio = length / width 1.0-2.5;
+  orient=along (long side around the ring, default) or across; size = the LENGTH;
+  fancy cuts need setting=prong or bezel and at least 2.0 mm width
+- small side stones: more stone lines at other angles (e.g. angle=25 and angle=-25)
+To look like the photo, use everything that fits: several stones of the right colours,
+shapes and positions, vines for leaves, wave for a wavy band, textures.
+
+What RingForge cannot make (yet): raw uncut crystals (use cut=emerald), pear and heart
+shapes, crescent moons or other free-form ornaments, open (split) bands, several metals in
+one ring. When the user asks for one of these, choose the
 closest thing RingForge CAN make and say so plainly in your bullet points, in a line that
 starts with "Not possible:".
 """
