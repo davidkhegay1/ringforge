@@ -65,12 +65,12 @@ least 0.9 mm further away"*, circles them in red, and updates the price.
 
 ![Editor tab](docs/app_editor.png)
 
-**Finger size:** 4 clicks on the card, 2 on the finger. The clicks are snapped to the
+**Finger size** (synthetic test image): 4 clicks on the card, 2 on the finger. The clicks are snapped to the
 card's sides and the finger's edges before measuring.
 
 ![Finger size tab](docs/app_finger.png)
 
-**Mix designs:** two reference photos → two recipes → 6 bred children, drawn by
+**Mix designs** (synthetic test images): two reference photos → two recipes → 6 bred children, drawn by
 RingForge's own thumbnail renderer.
 
 ![Mix designs tab](docs/app_mix.png)
@@ -86,6 +86,8 @@ pip install -r requirements.txt
 python app.py                       # then open http://127.0.0.1:7860
 ```
 
+To run the tests as well: `pip install -r requirements-dev.txt`, then `python -m pytest`.
+
 Without a browser:
 
 ```bash
@@ -100,10 +102,10 @@ Example output:
 ```
 == three_stone
 ring size       13.0호 (inner diameter 17.00 mm)
-metal           gold14k: 383.4 mm^3 = 5.01 g
+metal           gold14k: 383.9 mm^3 = 5.02 g
 stones          3 stone(s), 0.90 ct
-mesh            291,264 triangles, watertight: yes, 2.5 s
-price           about 976,582 - 1,954,466 won
+mesh            893,064 triangles, watertight: yes, 7.5 s
+price           about 977,440 - 1,955,325 won
 check           ✅ Can be made, ⚠️ 1 thing(s) to consider
    [warning] Weak spot at 30°: Keep at least 65 % of the band: smaller holes or stones there, or a wider band.
 ```
@@ -115,6 +117,9 @@ Two ways to give one:
 
 * paste it into the **API key** field on the *Mix designs* tab. It stays in that browser
   tab only and is sent only to Anthropic with your requests; **🗑 Forget key** clears it;
+* or set it in the terminal before starting the app:
+  `export ANTHROPIC_API_KEY=sk-ant-...` (macOS / Linux) or
+  `$env:ANTHROPIC_API_KEY="sk-ant-..."` (Windows PowerShell);
 * or create a file `.env` next to `app.py` with `ANTHROPIC_API_KEY=sk-ant-...`
   (`.env` is in `.gitignore`, so it is never committed).
 
@@ -340,7 +345,9 @@ prototypes/     early experiments (height-map engine, first SDF gem test)
 
 This project was developed with **Claude (Anthropic) as an AI coding assistant**. Some
 commits (3 on Nov 9 and the first 14 on Dec 4) show Claude as the git author; the others
-are authored by David Khegay. Every commit written together with Claude says so in a `Co-Authored-By` line.
+are authored by David Khegay. Every commit written together with Claude says so in a `Co-Authored-By` line. The work was
+done in long Claude sessions (Nov 9, Dec 4 and Dec 5) and committed in small batches at the
+end of each piece, which is why many commits share the same few minutes.
 The idea, the feature choices and the scope decisions are the author's; the code was
 reviewed and tested by the author, and every algorithm is explained in
 [docs/how_it_works.md](docs/how_it_works.md). Early experiments are kept in
@@ -384,7 +391,7 @@ reviewed and tested by the author, and every algorithm is explained in
   [Gradio](https://gradio.app) (Apache-2.0, web UI).
 * Optional: [Anthropic Python SDK](https://github.com/anthropics/anthropic-sdk-python)
   (MIT) and the Claude API, only with the user's own key.
-* Tests and prototypes only: [pytest](https://pytest.org) (MIT),
+* Tests, benchmarks and prototypes only: [pytest](https://pytest.org) (MIT),
   [scikit-image](https://scikit-image.org) (BSD), [trimesh](https://trimesh.org) (MIT).
 * README images: [three.js](https://threejs.org) (MIT) and
   [Playwright](https://playwright.dev) (Apache-2.0) in headless Chromium

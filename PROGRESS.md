@@ -1,6 +1,6 @@
 # RingForge progress
 
-_Last updated: Dec 5, 2026, night_
+_Last updated: Dec 6, 2026, morning_
 
 ## Status
 
@@ -31,16 +31,18 @@ approximate price, and reference-photo analysis with style mixing. BYOK hybrid f
 | Merge: union, morph, breed | `ringforge/merge.py` | done Dec 4 |
 | Web app: Editor, Finger size, Recipe, Mix designs, How it works | `app.py` | done Dec 4 |
 | Tests (151), CI, benchmarks | `tests/`, `benchmarks/` | done Dec 5 |
-| README (new features, BYOK, changes from proposal) | `README.md` | updated Dec 4; screenshots to refresh |
+| README (new features, BYOK, changes from proposal, screenshots) | `README.md` | done Dec 5; submission-checker fixes Dec 6 |
 
 ## Next
 
 1. Done Dec 5 01:00-02:00: code-reviewer (14 findings, all fixed) and geometry-verifier
    (all checks pass; only stale numbers), benchmarks refreshed, how_it_works.md updated.
-2. README screenshots (editor, finger, mix).
+2. Done Dec 6: submission-checker dry run (no F risk, ~2 points at risk); README fixes
+   (real CLI output, test install line, key via environment variable, synthetic-image
+   captions, commit-timing note).
 3. Test with David's real photos: finger + bank card, 2-4 reference rings (photos are
    never committed). Test the AI mix with David's own key on his computer.
-4. submission-checker dry run, then the source zip (`git archive`) and the cheat sheet
+4. Source zip (`git archive`) (`git archive`) and the cheat sheet
    for the professor's questions.
 5. Stretch only if everything else is done: try-on on a hand photo.
 
