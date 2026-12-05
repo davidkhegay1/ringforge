@@ -30,8 +30,12 @@ def _rotation(azimuth_deg, elevation_deg):
 
 def render(metal, stones=(), color=(1.0, 0.77, 0.34), size=256, azimuth=-35, elevation=25,
            stone_colors=None,
-           background=(244, 242, 238)):
-    """Return a PIL image of the ring. metal = (V, F); stones = [(V, F), ...]."""
+           background=(244, 242, 238), px_per_mm=None):
+    """Return a PIL image of the ring. metal = (V, F); stones = [(V, F), ...].
+
+    px_per_mm: draw at this true scale with the ring's centre (the origin) in the middle of
+    the image, instead of fitting the ring to the image (used for the photo try-on).
+    """
     R = _rotation(azimuth, elevation)
     V, F = metal
     P = V @ R.T
@@ -41,6 +45,8 @@ def render(metal, stones=(), color=(1.0, 0.77, 0.34), size=256, azimuth=-35, ele
     lo, hi = pts.min(0), pts.max(0)
     scale = 0.9 * size / max(hi[0] - lo[0], hi[2] - lo[2])
     centre = (lo + hi) / 2
+    if px_per_mm:
+        scale, centre = float(px_per_mm), np.zeros(3)
 
     def to_px(Q):
         u = (Q[:, 0] - centre[0]) * scale + size / 2

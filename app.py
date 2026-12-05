@@ -26,7 +26,8 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
-from ringforge import autofix, bandmap, checks, finger, merge, pricing, recipe, reference, render
+from ringforge import (autofix, bandmap, checks, finger, merge, pricing, recipe, reference,
+                       render, tryon)
 from ringforge.gems import STONE_COLORS, STONES
 from ringforge.recipe import RecipeError
 from ringforge.ring import (METAL_COLORS, STONE_LIMITS, Engraving, Hole, Pattern, RingError,
@@ -671,6 +672,11 @@ def build_ui():
                         size_md = gr.Markdown()
                         use_size = gr.Button("Use this size in the editor", variant="primary",
                                              visible=False)
+                        tryon_btn = gr.Button("💍 Try on the ring from the Design tab",
+                                              visible=False)
+                        tryon_img = gr.Image(type="pil", interactive=False, visible=False,
+                                             label="Try-on at true size (from the card's scale)")
+                        measure_state = gr.State(None)
 
                 def finger_out(img, pts, extra=None):
                     step, res_md, r = finger_status(pts, img)
@@ -680,20 +686,38 @@ def build_ui():
                     found = r["kr"] if r else None
                     return [img, pts, found, step, pic, extra or res_md,
                             gr.update(visible=found is not None,
-                                      value=f"Use {found}호 in the editor" if found else "")]
+                                      value=f"Use {found}호 in the editor" if found else ""),
+                            r, gr.update(visible=r is not None)]
 
-                f_outs = [photo_state, pts_state, size_state, step_md, canvas, size_md, use_size]
+                f_outs = [photo_state, pts_state, size_state, step_md, canvas, size_md, use_size,
+                          measure_state, tryon_btn]
+
+                def on_tryon(img, r, spec):
+                    if img is None or not r:
+                        return gr.update(visible=False)
+                    try:
+                        res = build(spec, step=0.12, inspect=False)
+                    except (RingError, ValueError) as e:
+                        gr.Warning(f"The ring in the Design tab can't be built yet: {e}")
+                        return gr.update(visible=False)
+                    pic = tryon.overlay(img, res, r["edges_px"], r["finger_width_mm"],
+                                        METAL_COLORS[spec.metal][:3],
+                                        [STONE_COLORS.get(m) for m in res.stone_materials],
+                                        zoom=True)
+                    return gr.update(value=pic, visible=True)
+                tryon_btn.click(on_tryon, [photo_state, measure_state, spec_state], tryon_img)
 
                 def on_upload(img):
                     if img is None:
                         return [None, [], None, "Upload or take a photo to start.", None, "",
-                                gr.update(visible=False)]
+                                gr.update(visible=False), None, gr.update(visible=False)]
                     try:
                         return finger_out(load_photo(img), [])
                     except Exception as e:      # show a message, not a bare "Error" box
                         traceback.print_exc()
                         return [None, [], None, f"❌ Couldn't open this photo ({type(e).__name__}: "
-                                f"{e}). Try a JPG or PNG.", None, "", gr.update(visible=False)]
+                                f"{e}). Try a JPG or PNG.", None, "", gr.update(visible=False),
+                                None, gr.update(visible=False)]
                 upload.change(on_upload, upload, f_outs)
 
                 def on_photo_click(img, pts, evt: gr.SelectData):

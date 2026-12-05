@@ -104,3 +104,20 @@ def test_card_corners_snap_to_the_sides():
     order = [int(np.argmin(np.linalg.norm(true - q, axis=1))) for q in snapped]
     assert np.abs(snapped - true[order]).max() < 0.5     # clicks were up to 2.8 px off
     assert moved > 1
+
+
+def test_try_on_draws_the_ring_at_true_size_on_the_finger():
+    from PIL import Image
+    from ringforge import tryon
+    from ringforge.ring import RingSpec, Stone, build
+    photo = Image.new("RGB", (800, 600), (150, 120, 95))
+    spec = RingSpec(size="13호", width=2.3, thickness=1.7, metal="gold14k",
+                    stones=[Stone(6, "sapphire", "prong", 4)])
+    res = build(spec, step=0.2, inspect=False)
+    # finger 18 mm wide, edges 180 px apart, horizontal -> 10 px/mm, ring across x
+    out = tryon.overlay(photo, res, [(310, 300), (490, 300)], 18.0, (1.0, 0.8, 0.4))
+    diff = np.any(np.asarray(out) != np.asarray(photo), axis=-1)
+    ys, xs = np.nonzero(diff)
+    Ro = 17.0 / 2 + 1.7                                    # 13호 inner 17 mm + band
+    assert xs.max() - xs.min() == pytest.approx(2 * Ro * 10, abs=12)   # across the finger
+    assert abs((xs.max() + xs.min()) / 2 - 400) < 6                     # centred on it
