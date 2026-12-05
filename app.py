@@ -256,18 +256,18 @@ def edit_selected(spec, selected, angle, offset, size, material, setting, prongs
             s.material = material
         if prongs:
             s.prongs = int(prongs)
-        if cut:
-            s.cut = cut
-            s.ratio = 1.0 if cut == "round" else float(ratio or 1.5)
-            if cut != "round" and s.setting not in ("prong", "bezel"):
-                s.setting, s.offset = "bezel", 0.0      # fancy cuts need a head
-                s.size = max(s.size, 2.0 * s.ratio)
         if setting and setting != s.setting:
             s.setting = setting
             lo, hi = STONE_LIMITS[setting]
             s.size = min(max(s.size, lo), hi)
             if setting in ("prong", "bezel"):
                 s.offset = 0.0
+        if cut:                                       # after the setting: a cut may force one
+            s.cut = cut
+            s.ratio = 1.0 if cut == "round" else float(ratio or 1.5)
+            if cut != "round" and s.setting not in ("prong", "bezel"):
+                s.setting, s.offset = "bezel", 0.0      # fancy cuts need a head
+                s.size = min(max(s.size, 2.0 * s.ratio), STONE_LIMITS["bezel"][1])
     elif kind == "hole" and i < len(spec.holes):
         h = spec.holes[i]
         h.angle, h.offset, h.radius = float(angle), float(offset), float(size)
@@ -598,8 +598,9 @@ def build_ui():
                                                       label="Texture (vines = raised leaves)")
                                 depth = gr.Slider(0.08, 0.6, 0.2, step=0.01,
                                                   label="Depth (mm; vines: half the height)")
-                            wave = gr.Slider(0, 1.5, 0, step=0.1,
-                                             label="Wavy band: how far it swings sideways (mm)")
+                            wave = gr.Slider(0, 2.0, 0, step=0.1,
+                                             label="Wavy band: how far it swings sideways (mm; "
+                                                   "up to about 1.2 mm with 3 waves)")
                             with gr.Row():
                                 text = gr.Textbox("", label="Engraving (press Enter; Korean works too)")
                                 side = gr.Radio(["inside", "outside"], value="inside", label="Side")

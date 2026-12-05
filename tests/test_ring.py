@@ -204,3 +204,35 @@ def test_fancy_cut_rules():
                           stones=[Stone(2, "cz", "flush", cut="oval", ratio=1.3)]))
     with pytest.raises(RingError, match="ratio"):
         validate(RingSpec(size="13호", stones=[Stone(8, "cz", "prong", cut="oval", ratio=3)]))
+
+
+def test_pierced_holes_follow_a_wavy_band():
+    from ringforge.ring import metal_sdf, wave_shift
+    spec = RingSpec(size="13호", width=3.0, thickness=1.8, wave=1.0, waves=3, pierced=5,
+                    pierced_radius=0.5)
+    d = parse_size(spec.size)
+    f = metal_sdf(spec, d)[0]
+    Rm = d / 2 + 0.9
+    for a in np.radians([170, 180, 190]):
+        x = float(wave_shift(spec, a))
+        centre = np.array([[x, Rm * np.sin(a), Rm * np.cos(a)]])
+        assert f(centre)[0] > 0 or abs(a - np.pi) > 0.2          # hole centres are empty
+
+
+def test_vines_sit_on_a_rounded_band_without_a_gap():
+    from ringforge.ring import metal_sdf
+    spec = RingSpec(size="13호", width=3.0, thickness=1.8, profile="rounded",
+                    patterns=[Pattern("vines", {"height": 1.0})])
+    d = parse_size(spec.size)
+    f = metal_sdf(spec, d)[0]
+    Ri = d / 2
+    rs = np.linspace(Ri + 0.05, Ri + 1.8 + 1.0, 120)
+    gaps = 0
+    for th in np.radians(np.arange(0, 360, 2.5)):
+        for x in (-1.3, 1.3):
+            P = np.stack([np.full_like(rs, x), rs * np.sin(th), rs * np.cos(th)], -1)
+            inside = f(P) < 0
+            # once we leave the metal going outwards we must not enter it again
+            changes = np.count_nonzero(np.diff(inside.astype(int)) == 1)
+            gaps += changes > (0 if inside[0] else 1)
+    assert gaps == 0

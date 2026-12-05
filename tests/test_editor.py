@@ -134,3 +134,19 @@ def test_finger_sizes_outside_1_to_30_are_measuring_mistakes():
     with pytest.raises(ValueError, match="1-30"):
         finger.from_thread(40)                     # would be -3호
     assert finger.from_thread(73)["kr"] == 30
+
+
+def test_changing_a_flush_stone_to_an_oval_gives_it_a_head():
+    from ringforge.ring import validate
+    spec = plain()
+    spec.width, spec.thickness = 3.0, 1.9
+    spec.stones = [Stone(1.8, "sapphire", "flush", angle=30)]
+    spec = app.edit_selected(spec, ("stone", 0), 30, 0, 1.8, "sapphire", "flush", 4, "oval", 1.5)
+    assert spec.stones[0].cut == "oval" and spec.stones[0].setting == "bezel"
+    validate(spec)
+
+
+def test_a_bad_ratio_from_a_recipe_does_not_crash_the_band_map():
+    spec = plain()
+    spec.stones = [Stone(6, "sapphire", "bezel", cut="oval", ratio=0)]
+    assert bandmap.draw(spec).size[0] == 720

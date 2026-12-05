@@ -38,9 +38,12 @@ Thread method
 Korean sizes (the KS table used by Korean shops) have two columns:
     finger circumference   C = 호 + 43 mm           (1호 = 44 mm, 13호 = 56 mm, 30호 = 73 mm)
     ring inner diameter    d = 13.0 + (호 - 1) / 3   (1호 = 13.00 mm, 13호 = 17.00 mm)
-A finger is measured with the first column, a ring is made with the second. They don't
-agree with C = pi * d (56 / pi = 17.8 mm, but 13호 is 17.0 mm): the table already includes
-how much a finger can be squeezed and the comfort allowance of a worn ring. So:
+A finger is measured with the first column, a ring is made with the second. The two
+columns don't satisfy C = pi * d: a 13호 ring is 17.00 mm inside (53.4 mm around), 2.6 mm
+less than the 56 mm finger it is sold for. That is simply how the table Korean shops use
+is built (a thread or paper strip around the finger measures more than the ring that fits
+it: the strip sits over the skin, and the finger's soft tissue gives way to a ring).
+RingForge follows the table, so it gives the same 호 as a Korean shop would. So:
     호 = C - 43.        Example: thread 56 mm -> 13호, a ring of 17.00 mm inner diameter.
 """
 import numpy as np

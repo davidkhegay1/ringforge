@@ -12,6 +12,7 @@ from ringforge import reference
 @pytest.fixture(autouse=True)
 def no_real_api(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setattr(reference, "dotenv_paths", lambda: [])
 
     def refuse(key):

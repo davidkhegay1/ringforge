@@ -21,7 +21,8 @@ import copy
 
 import numpy as np
 
-from .ring import MIN_WALL, PATTERN_DEFAULTS, Pattern, RingError, RingSpec, validate
+from .ring import MIN_WALL, PATTERN_DEFAULTS, RAISED, Pattern, RingError, RingSpec, validate
+from .sizes import parse_size
 
 _INT_PARAMS = {"count", "dents", "cells", "seed", "prongs"}
 
@@ -111,7 +112,22 @@ def repair(spec):
     s = spec
     s.width = round(float(np.clip(s.width, 1.6, 10.0)), 2)
     s.thickness = round(float(np.clip(s.thickness, 1.2, 3.0)), 2)
+    s.waves = int(np.clip(s.waves, 1, 8))
+    try:
+        d = parse_size(s.size)
+        s.wave = round(float(np.clip(s.wave, 0.0, min(2.0, 0.45 * d / 2 / s.waves - 0.01))), 2)
+    except ValueError:
+        pass
+    if any(p.kind in RAISED for p in s.patterns):
+        s.width = max(s.width, 2.0)                       # vines need room for their leaves
     for st in s.stones:
+        if st.cut != "round":                             # fancy cuts: a head, sensible ratio
+            if st.setting not in ("prong", "bezel"):
+                st.setting, st.offset = "bezel", 0.0
+            st.ratio = round(float(np.clip(st.ratio, 1.0, 2.5)), 2)
+            st.size = max(st.size, round(2.0 * st.ratio, 2))
+            if st.orient not in ("along", "across"):
+                st.orient = "along"
         if st.setting in ("channel", "flush"):
             st.size = round(float(np.clip(st.size, 1.2, 3.0)), 2)
             st.count = int(np.clip(st.count, 1, 15))

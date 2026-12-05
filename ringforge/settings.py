@@ -114,10 +114,13 @@ def prong(Ri, t, w, D, n_prongs=6, gap=0.3, cut="round", ratio=1.0, along=True):
 def bezel(Ri, t, w, D, cut="round", ratio=1.0, along=True):
     """A stone sunk into a metal cup (bezel) whose rim curls slightly over the girdle.
 
-        wall          max(0.6, 0.09 D) mm thick                     (D = 5: 0.6 mm)
+        wall          max(0.6, 0.09 W) mm thick, W = the stone's width   (W = 5: 0.6 mm)
+                      (for a round stone W = D; for fancy cuts the narrow side)
         culet         halfway down the band, but at least 0.45 mm from the finger
-        opening       92 % of the stone's width above it, so the rim holds the stone
-        light hole    45 % of the girdle radius, straight through to the inside
+        opening       92 % of the stone's outline above it, so the rim holds the stone
+        light hole    a circle of 45 % of W / 2, straight through to the inside
+        cup shape     a cylinder for round stones; for oval / marquise / emerald a prism
+                      that follows the stone's outline, grown by the wall thickness
     """
     gem = Gem(D, cut=cut, ratio=ratio, along=along)
     Ro = Ri + t

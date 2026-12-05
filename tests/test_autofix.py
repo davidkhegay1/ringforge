@@ -21,3 +21,15 @@ def test_a_good_ring_is_left_alone():
                     stones=[Stone(6, "lab_diamond", "prong", 6)])
     fixed, changes, result = autofix.fix(spec)
     assert fixed == spec and changes == [] and checks.summary(result.issues).startswith("✅")
+
+
+def test_fix_handles_the_new_rules():
+    from ringforge.ring import Pattern
+    spec = RingSpec(size="13호", width=1.8, thickness=1.8, metal="gold14k", wave=2.0, waves=3,
+                    patterns=[Pattern("vines", {})],
+                    stones=[Stone(6, "sapphire", "flush", cut="oval", ratio=3.0)])
+    fixed, changes, result = autofix.fix(spec)
+    assert result is not None and not any(i.level == "error" for i in result.issues)
+    s = fixed.stones[0]
+    assert s.setting in ("prong", "bezel") and s.ratio <= 2.5 and fixed.wave < 1.3
+    assert fixed.width >= 2.0

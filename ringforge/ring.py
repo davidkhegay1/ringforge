@@ -444,7 +444,7 @@ def metal_sdf(spec, d):
         gap = pierced_gap(spec.pierced_radius, Ri)
         for k in range(spec.pierced):
             a = np.pi + (k - (spec.pierced - 1) / 2) * gap
-            holes.append((np.array([0.0, Rm * np.sin(a), Rm * np.cos(a)]),
+            holes.append((np.array([float(wave_shift(spec, a)), Rm * np.sin(a), Rm * np.cos(a)]),
                           np.array([0.0, np.sin(a), np.cos(a)]), spec.pierced_radius))
     for h in spec.holes:
         a = np.radians(h.angle)
@@ -477,12 +477,15 @@ def metal_sdf(spec, d):
                 cut[near] = (Ri - h_in(theta[near], x[near], Ri)) - r[near]
                 d_band = np.maximum(d_band, cut)
             if h_up is not None:
-                # raised relief (vines): metal from just under the surface up to Ro + h,
-                # only over the band's width; joined to the band with min (a union)
-                near = r > Ro - 0.4
+                # raised relief (vines): metal from the middle of the band up to Ro + h, only
+                # over the band's width; joined to the band with min (a union). Starting deep
+                # inside the band (not just under Ro) leaves no air gap under a leaf where a
+                # rounded band's surface drops below Ro near its edges.
+                floor = Ri + t / 2
+                near = r > floor - 0.1
                 up = np.full(r.shape, np.inf)
                 hh = h_up(theta[near], x[near], Ro)
-                up[near] = np.maximum.reduce([r[near] - (Ro + hh), (Ro - 0.3) - r[near],
+                up[near] = np.maximum.reduce([r[near] - (Ro + hh), floor - r[near],
                                               np.abs(x[near]) - (w / 2 - 0.05),
                                               0.02 - hh])
                 d_band = np.minimum(d_band, up)

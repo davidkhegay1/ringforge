@@ -17,8 +17,9 @@ the smallest change that solves each one, then tries again (at most 6 rounds):
 Warnings that are advice rather than defects (soft stones, a head on the palm side) are
 left for the user. Every change is listed in plain words.
 
-Example: a 1.5 mm flush stone at 60 deg and a 0.5 mm hole at 64 deg (0.7 mm apart, 1.75 mm
-needed) -> the hole moves to about 64 + (1.75 - 0.7) / 10.2 rad + 0.5 = 70.4 deg.
+Example: a 1.5 mm flush stone at 60 deg and a 0.5 mm hole at 64 deg on a band with outer
+radius 10.2 mm: they need 0.85 + 0.5 + 0.4 = 1.75 mm between centres, so the hole is put
+1.75 / 10.2 rad = 9.8 deg past the stone, plus 0.5 deg of margin: 60 + 9.8 + 0.5 = 70.3 deg.
 """
 import copy
 

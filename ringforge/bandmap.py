@@ -138,7 +138,7 @@ def draw(spec, selected=None, ratio=None, bad=()):
                               fill=fill, outline=(90, 120, 160))
             else:
                 if obj.cut != "round":                  # draw the stone's own shape and size
-                    half_along, half_across = obj.size / 2, obj.size / 2 / obj.ratio
+                    half_along, half_across = obj.size / 2, obj.size / 2 / max(obj.ratio, 1.0)
                     if obj.orient == "across":
                         half_along, half_across = half_across, half_along
                     sx, sy = half_along * ppm, half_across * scale_y
