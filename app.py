@@ -26,6 +26,12 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
+try:                                   # iPhone photos are HEIC; Pillow needs a plugin for them
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
+
 from ringforge import (autofix, bandmap, checks, finger, merge, pricing, recipe, reference,
                        render, tryon)
 from ringforge.gems import STONE_COLORS, STONES

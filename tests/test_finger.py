@@ -38,12 +38,12 @@ def test_card_corners_in_any_click_order():
 
 def test_finger_width_through_a_tilted_photo():
     card = np.array([[0, 0], [CARD_W, 0], [CARD_W, CARD_H], [0, CARD_H]])
-    # finger 17.83 mm wide (56 mm around), lying across the table right of the card
-    edges = np.array([[120.0, 10.0], [120.0, 27.83]])
+    # finger 18.77 mm wide (0.95 x pi x 18.77 = 56.0 mm around), right of the card
+    edges = np.array([[120.0, 10.0], [120.0, 28.77]])
     r = finger.from_photo(to_photo(card), to_photo(edges))
-    assert r["finger_width_mm"] == pytest.approx(17.83, abs=1e-6)
-    assert r["circumference_mm"] == pytest.approx(56.01, abs=0.01)
-    assert r["kr"] == 13 and (r["kr_low"], r["kr_high"]) == (12, 14)
+    assert r["finger_width_mm"] == pytest.approx(18.77, abs=1e-6)
+    assert r["circumference_mm"] == pytest.approx(56.02, abs=0.01)
+    assert r["kr"] == 13 and (r["kr_low"], r["kr_high"]) == (12, 15)   # +-1.5 호
     assert r["ring_diameter_mm"] == pytest.approx(17.0)
 
 

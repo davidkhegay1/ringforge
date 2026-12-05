@@ -3,3 +3,4 @@ scipy>=1.11
 Pillow>=10.1
 gradio>=6.0          # web interface (app.py); the engine and CLI work without it
 anthropic>=0.40     # optional: only used when you give an API key (reference analysis, AI mix)
+pillow-heif>=0.16    # opens iPhone (HEIC) photos in the Finger size tab

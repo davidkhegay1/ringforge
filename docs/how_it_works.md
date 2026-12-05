@@ -121,7 +121,8 @@ so they are snapped first:
 * each finger click moves to the strongest edge along the line through both clicks, with
   a parabola through the peak for sub-pixel accuracy.
 
-**From width to 호.** Circumference C = π × width. Korean shops use the KS table, which has
+**From width to 호.** A finger's section is slightly oval (about 0.9 times as deep as
+wide); the perimeter of that ellipse is C = 0.95 × π × width (Ramanujan's formula). Korean shops use the KS table, which has
 two columns: finger circumference C = 호 + 43 mm, and ring inner diameter
 d = 13.0 + (호 − 1)/3 mm. So 호 = C − 43: a thread of 56 mm → 13호 → a ring of 17.00 mm
 inner diameter. (56/π = 17.8 mm is more than 17.00 mm: the table already includes how much

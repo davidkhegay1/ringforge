@@ -27,9 +27,12 @@ Photo method
         line; neighbouring lines cross at the corner (snap_card). This also handles the
         card's rounded corners.
 
-    The finger's width w gives its circumference C = pi * w (we treat the finger as round).
-    The photo cannot see how deep the finger is or how soft it is, so the result is a range
-    of about +-1 호, not a single exact size.
+    The finger's width w gives its circumference. A finger is not round: seen in section it
+    is slightly oval, about 0.9 times as deep as it is wide. The perimeter of such an ellipse
+    (Ramanujan's formula) is 0.95 x pi x w, so C = 0.95 pi w. Example: w = 18.7 mm ->
+    C = 55.8 mm -> 13호. A photo can't see how deep or how soft the finger is, and a
+    0.5 mm click error is already 1.5 호, so the result is a range (+-1.5 호); a thread is
+    more exact.
 
 Thread method
     Wrap a thread or paper strip once around the finger, mark it, measure the length C in
@@ -49,6 +52,7 @@ RingForge follows the table, so it gives the same 호 as a Korean shop would. So
 import numpy as np
 
 CARD_W, CARD_H = 85.60, 53.98            # ISO/IEC 7810 ID-1 bank card, mm
+SHAPE_FACTOR = 0.95                      # finger perimeter / (pi x width), oval section
 SPREAD_MM = 0.35                         # uncertainty of a photo measurement (about 1 호)
 
 
@@ -349,7 +353,8 @@ def from_photo(card_corners_px, finger_edges_px, gray=None):
         raise ValueError(f"The finger came out {width:.1f} mm wide, but fingers for ring "
                          "sizes 1-30호 are about 14-23 mm wide. Check that you clicked the "
                          "card's corners and the finger's edges.")
-    r = result(np.pi * width, spread=np.pi * 0.35, method="photo", width=width)
+    r = result(SHAPE_FACTOR * np.pi * width, spread=SHAPE_FACTOR * np.pi * 0.5, method="photo",
+               width=width)
     r["edges_px"] = edges.tolist()
     r["corners_px"] = np.asarray(corners).tolist()
     r["snapped_px"] = [float(m) for m in moved]
@@ -364,7 +369,7 @@ def from_thread(length_mm):
 
 
 def markdown(r):
-    how = {"photo": f"π × finger width {r['finger_width_mm'] or 0:.2f} mm in the photo",
+    how = {"photo": f"0.95 × π × finger width {r['finger_width_mm'] or 0:.2f} mm in the photo",
            "thread": "thread length"}[r["method"]]
     if r.get("snapped_px") and max(r["snapped_px"]) > 0:
         how += (f"; your finger clicks were moved {r['snapped_px'][0]:.1f} and "
@@ -379,6 +384,8 @@ def markdown(r):
             f"Finger circumference {r['circumference_mm']:.1f} mm ({how}) − 43 = "
             f"{r['kr_exact']:.1f}호 (Korean KS table); {rng}. A {r['kr']}호 ring has an inner "
             f"diameter of {r['ring_diameter_mm']:.2f} mm.\n\n"
+            + ("*A photo is an estimate: for the exact size, wrap a thread (below).* "
+               if r["method"] == "photo" else "") +
             "*Fingers are slightly bigger in the evening and in warm weather. If the knuckle is "
             "wider than the base, measure the knuckle. A jeweller's sizing ring is the final "
             "check.*")
