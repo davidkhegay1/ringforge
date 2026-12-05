@@ -35,6 +35,10 @@ from ringforge.sizes import METALS
 
 os.environ.setdefault("GRADIO_ANALYTICS_ENABLED", "False")   # no usage data sent to Gradio
 HERE = os.path.dirname(os.path.abspath(__file__))
+# Gradio translates its own buttons ("Drop image here", "Error") into the browser's
+# language; RingForge is in English, so report English to the page before Gradio starts.
+FORCE_ENGLISH = ("<script>Object.defineProperty(navigator,'language',{get:()=>'en-US'});"
+                 "Object.defineProperty(navigator,'languages',{get:()=>['en-US','en']});</script>")
 EXAMPLES = {os.path.splitext(os.path.basename(p))[0]: p
             for p in sorted(glob.glob(os.path.join(HERE, "examples", "*.ring")))}
 PREVIEW_STEP = 0.14
@@ -729,7 +733,40 @@ def build_ui():
     return ui
 
 
+def serve(ui, host="127.0.0.1", port=7860):
+    """Run the app in English whatever the browser's language.
+
+    Gradio translates its own buttons into the browser's language and reads that language
+    as soon as the page starts, so the setting must be in the page's <head> before Gradio's
+    scripts: a tiny middleware puts it there in every HTML page.
+    """
+    import re as _re
+
+    import gradio as gr
+    import uvicorn
+    from fastapi import FastAPI
+    from starlette.middleware.base import BaseHTTPMiddleware
+    from starlette.responses import Response
+
+    class English(BaseHTTPMiddleware):
+        async def dispatch(self, request, call_next):
+            resp = await call_next(request)
+            if not resp.headers.get("content-type", "").startswith("text/html"):
+                return resp
+            body = b"".join([chunk async for chunk in resp.body_iterator])
+            body = _re.sub(rb"<head[^>]*>", lambda m: m.group(0) + FORCE_ENGLISH.encode(), body,
+                           count=1)
+            headers = {k: v for k, v in resp.headers.items() if k.lower() != "content-length"}
+            return Response(body, status_code=resp.status_code, headers=headers)
+
+    app = FastAPI()
+    app.add_middleware(English)
+    app = gr.mount_gradio_app(app, ui, path="", ssr_mode=False)
+    print(f"Running on local URL:  http://{host}:{port}  (open it in your browser)")
+    uvicorn.run(app, host=host, port=port, log_level="warning")
+
+
 if __name__ == "__main__":
     if "--smoke" in sys.argv:
         sys.exit(smoke())
-    build_ui().launch()
+    serve(build_ui())
