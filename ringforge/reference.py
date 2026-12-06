@@ -437,10 +437,25 @@ starts with "Not possible:".
 """
 
 
+COMMANDS = ("ring", "metal", "stone", "hole", "pattern", "morph", "engrave", "pierced", "#")
+
+
 def extract_recipe(text):
-    """The recipe inside the first ``` code block (or the whole answer if there is none)."""
-    m = re.search(r"```(?:ring)?\s*\n(.*?)```", text, re.S)
-    return (m.group(1) if m else text).strip()
+    """The recipe in a model's answer.
+
+    1. The text after the first ``` fence (```ring or plain ```), up to the closing fence,
+       or to the end when the answer was cut off before it was closed.
+    2. From that (or from the whole answer if there is no fence) only the lines that start
+       with a recipe command are kept, so bullet points and stray text around the recipe
+       can't break the parser.
+    Example: "- metal: silver\n```ring\nring size=13호\nmetal silver925" -> the last 2 lines.
+    """
+    m = re.search(r"```[a-zA-Z]*[ \t]*\n(.*?)(?:```|\Z)", text, re.S)
+    body = m.group(1) if m else text
+    lines = [ln.strip() for ln in body.splitlines()]
+    kept = [ln for ln in lines if ln and ln.split()[0].lower().startswith(COMMANDS)
+            and not ln.startswith("```")]
+    return "\n".join(kept).strip()
 
 
 def _answer_text(response):
@@ -472,7 +487,8 @@ def ask_for_recipe(client, content, system, model=MODEL, tries=MAX_TRIES):
             messages += [{"role": "assistant", "content": text},
                          {"role": "user", "content": "The recipe failed these checks:\n- "
                           + "\n- ".join(problems)
-                          + "\nFix them and answer again with one ```ring code block."}]
+                          + "\nFix them and answer again: ONLY the corrected recipe in one "
+                          "```ring code block, and close the block with ```."}]
     raise RecipeError([f"after {tries} tries the model's recipe still failed:"] + problems)
 
 

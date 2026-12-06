@@ -312,3 +312,13 @@ def test_ai_mix_sends_both_photos():
     content = client.requests[0]["messages"][0]["content"]
     assert [c["type"] for c in content][:4] == ["text", "image", "text", "image"]
     assert "Not possible" in client.requests[0]["system"]
+
+
+def test_an_unclosed_code_block_with_bullets_still_works():
+    # what Gemini really answered on Dec 6: bullets with '=', then a ```ring block never closed
+    answer = ("- metal = silver\n- stone: green\n- Not possible: moons\n\n```ring\n"
+              "ring size=13호 width=3 thickness=1.9\nmetal silver925\n"
+              "stone size=9 material=tourmaline setting=prong prongs=4 cut=emerald ratio=2\n"
+              "pattern vines leaves=12")
+    spec, notes, mode = reference.analyse(ring_photo(), client=FakeClient(answer))
+    assert mode == "claude" and spec.stones[0].cut == "emerald" and "try 1" in notes[-1]
