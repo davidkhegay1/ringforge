@@ -1,10 +1,11 @@
 # 💍 RingForge
 
-**Design a ring that can really be made.**
+**A jewellery-design trainer for beginners: design a ring that can really be made.**
 Measure your finger, design the ring in a 3D editor, and RingForge checks every change in
 plain words ("this stone is too close to that hole", "platinum can't be cast with the
-stones in it"), estimates the price in won, and exports watertight STL files for a 3D
-printer or a casting workshop.
+stones in it"), explains why a jeweller cares and how professional CAD would handle it,
+fixes the problems for you, estimates the price in won, tries the ring on your hand photo
+and exports watertight STL files for a 3D printer or a casting workshop.
 
 [![tests](https://github.com/davidkhegay1/ringforge/actions/workflows/tests.yml/badge.svg)](https://github.com/davidkhegay1/ringforge/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
@@ -21,8 +22,14 @@ Custom rings (engagement rings, couple rings, name rings) are popular gifts, but
 one normally needs professional jewelry CAD software and someone who knows metal. General
 3D tools don't know about jewelry: they happily export a ring with a 0.3 mm wall that
 cracks, a stone seat the stone cannot sit in, or a soft opal cast at 1000 °C. RingForge is
-made for ordinary people: it only makes rings, it explains every problem in plain words,
-and every ring it lets you download can actually be manufactured.
+made for beginners: it only makes rings, it explains every problem in plain words, and
+every ring it lets you download can actually be manufactured.
+
+It is **not** a replacement for professional jewellery CAD (MatrixGold, RhinoGold, 3Design,
+JewelCAD, ZBrush, ...). It is a **trainer**: a safe place to try an idea, see what it would
+weigh and cost, and learn what makes a ring makeable before buying a CAD licence. The
+*Jeweller's school* tab ends with a map of those professional tools and which RingForge
+feature each one is closest to.
 
 For computer science, the interesting part is that **all the geometry is written from
 scratch in this repository**: signed distance fields, a marching-tetrahedra mesher,
@@ -39,8 +46,11 @@ designs. No CAD library is used.
 | | |
 |---|---|
 | **3D ring editor** | The band is shown "unrolled" as a flat strip: click it to add a stone in **prongs**, a **bezel** or **flush**, or a **hole**; click a stone to move it (around the ring and across the band), resize it, change the stone type or the prongs, or delete it. Every change rebuilds the 3D model in about 2 s |
+| **✨ Fix it for me** | One click changes the design until it passes the checks (moves stones apart, widens or thickens the band, changes the metal or the casting method) and lists every change |
+| **Learn as you go** | Every problem also says **why jewellers care** and **how professional CAD handles it**; a *Jeweller's school* tab teaches casting, settings, metals, stone hardness and beginner mistakes with numbers; the price panel compares the same ring in all 4 metals |
+| **Try it on** | After measuring, the designed ring is drawn on your hand photo at true size (the bank card gives the scale) |
 | **Can it be made?** | After every change: ✅ / ❌ with plain-language problems and how to fix them. Stones or holes too close, a weak spot in the band (less than 65 % of the metal left at some angle), cast-in-place with platinum (1800 °C) or with heat-sensitive stones (emerald, opal, topaz…), soft stones in daily-wear rings, big stones in soft silver, heads on the palm side, bands too thin for the metal, parts not connected. Problem stones are circled in red on the map; the band can be coloured by strength in 3D |
-| **Finger size** | Photo of the hand next to any **bank card** (85.60 × 53.98 mm): click 4 corners and the 2 finger edges → Korean size (호) with a likely range. Works on tilted photos (homography), and the clicks snap to the real edges with sub-pixel accuracy. Or wrap a thread around the finger. Sizes follow the Korean KS table used by shops: 호 = finger circumference − 43 mm (56 mm → 13호) |
+| **Finger size** | Photo of the hand next to any **bank card** (85.60 × 53.98 mm): click 4 corners and the 2 finger edges → Korean size (호) with a likely range. Works on tilted photos (homography), and the clicks snap to the real edges with sub-pixel accuracy. Or wrap a thread around the finger. Sizes follow the Korean KS table used by shops: 호 = finger circumference − 43 mm (56 mm → 13호); a finger's section is slightly oval, so circumference ≈ 0.95 × π × width. iPhone HEIC photos work |
 | **Approximate price** | A range in won: metal at the Dec 1, 2026 Korean market price (editable), casting loss, stones per carat, setting labour per stone, finishing, engraving, holes |
 | **Reference photos and mixing** | Upload two ring photos (e.g. from Pinterest). **Free built-in analysis** (metal colour, main stone, texture) or, with your own key, an AI reads them: **Claude** (Anthropic key) or **Gemini** (Google key, free tier). Then mix: union, morph, breed 6 children, or **✨ AI mix** ("the stone of A on the hammered band of B"), which sees both photos and says plainly what RingForge can't make. Every AI answer must pass the same recipe parser and rules; failed answers are sent back with the errors (up to 3 tries) |
 
@@ -48,7 +58,7 @@ designs. No CAD library is used.
 
 | | |
 |---|---|
-| **Gemstones** | Round brilliant stones (exact polyhedra), any number, anywhere on the band. 11 materials (natural and lab diamond, moissanite, sapphire, ruby, CZ, topaz, emerald, amethyst, opal, green tourmaline) with density, hardness, heat tolerance and their own colour in 3D. Carat estimate: a 6.5 mm diamond = 1.04 ct |
+| **Gemstones** | Round, **oval, marquise and emerald** cuts (exact convex polyhedra, length/width 1–2.5, along or across the band), any number, anywhere on the band; prongs and bezels follow the stone's outline. 11 materials (natural and lab diamond, moissanite, sapphire, ruby, CZ, topaz, emerald, amethyst, opal, green tourmaline) with density, hardness, heat tolerance and their own colour in 3D. Carat estimate: a 6.5 mm diamond = 1.04 ct |
 | **Ring sizes** | Korean 호 everywhere in the app (`13호`); the recipe language also accepts `US7`, `JP14`, `17.3mm`, `c54` |
 | **Surface and shape** | Grooves, hammered texture, Voronoi cells, a **raised branch with leaves** (vines), engraved text (Korean too), pierced holes, a **wavy band** that swings from side to side, and a **morph** that turns one pattern into another around the ring |
 | **Recipe language** | A whole design in a few lines of text (`.ring` files): easy to share, edit and keep in Git. Every mistake is reported with its line number |
@@ -59,9 +69,10 @@ designs. No CAD library is used.
 
 ## Screenshots
 
-**Editor:** a 1.5 mm stone was added at 60° and a hole at 64°. RingForge answers at once:
-*"Stone 2 and hole 1 are too close: 0.8 mm apart, need 1.8 mm → move one of them at
-least 0.9 mm further away"*, circles them in red, and updates the price.
+**Design tab:** the "🌿 Leafy vine" style: an emerald-cut tourmaline in four prongs, two
+marquise sapphires, a wavy silver band with a raised branch of leaves. The cards at the top
+answer "can it be made?", size, weight, stones and price; the band map on the right shows
+every stone in its colour and shape; click it to add or move stones and holes.
 
 ![Editor tab](docs/app_editor.png)
 
@@ -298,7 +309,7 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-158 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
+173 tests, run on every push by GitHub Actions. Geometry is tested against exact formulas
 (sphere, Pappus' theorem, groove volume) and independent libraries (scikit-image's
 marching cubes and trimesh are used **only in tests and prototypes**, as references). The
 editor logic, the homography (against a known camera), edge snapping (against sub-pixel
@@ -321,7 +332,9 @@ ringforge/
   pricing.py    price range in won
   bandmap.py    the editor's unrolled band: drawing, clicks <-> (angle, offset)
   finger.py     finger size: homography, edge and corner snapping, Korean sizes
-  reference.py  reference photos -> recipes (built-in or Claude), AI mix
+  reference.py  reference photos -> recipes (built-in, Claude or Gemini), AI mix
+  autofix.py    "Fix it for me": repeat build -> check -> smallest change
+  tryon.py      the ring drawn on the hand photo at true size
   sizes.py      ring sizes and metals
   recipe.py     .ring language: tokenizer, parser, writer
   merge.py      union, morph, breed (genetic algorithm), repair
@@ -330,7 +343,7 @@ ringforge/
 app.py          Gradio web app: Editor, Finger size, Recipe, Mix designs, How it works
 examples/       9 example .ring designs
 benchmarks/     accuracy and speed measurements
-tests/          158 tests
+tests/          173 tests
 docs/           images, how_it_works.md, proposals v1 and v2
 prototypes/     early experiments (height-map engine, first SDF gem test)
 ```
@@ -342,19 +355,22 @@ prototypes/     early experiments (height-map engine, first SDF gem test)
 * The checks follow common jewelry guidelines; they are not a replacement for a
   jeweler's look before casting precious metal.
 * The finger photo sees only the finger's width, not its depth or how soft it is, so the
-  result is a range of about ±1 호.
+  result is a range of about ±1.5 호; a thread is more exact. The 0.95 oval factor was
+  checked on one hand only.
 * The built-in photo analysis only reads metal colour, one main stone and the surface
   texture, and can be wrong on busy backgrounds; Claude or Gemini (with a key) reads the
   whole design.
-* Trying the ring on with the camera (AR) was not built.
+* Try-on works on a still photo; live camera AR was not built.
 * Meshes are dense (0.2–1.2 million triangles, 10–60 MB STL files). A mesh simplification
   step would shrink them.
 * Marching tetrahedra slightly rounds sharp metal edges (stones stay exact). Dual
   contouring would keep them sharp.
 * No free-form ornaments (crescent moons, flowers) beyond the vines relief, and no open
   (split) bands.
-* Only round brilliant stones. Other cuts (oval, princess, emerald, raw crystals) are also convex
-  polyhedra and would fit the same seat-cutting method.
+* Four cuts only (round, oval, marquise, emerald); pear, heart, princess and raw crystals are
+  replaced by the closest one. Pavé fields and split shanks are not supported.
+* The AI features (Claude, Gemini) were tested with fake models in the test suite; real
+  answers depend on the model.
 
 ## Development and AI assistance
 

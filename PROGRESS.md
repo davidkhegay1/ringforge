@@ -1,6 +1,6 @@
 # RingForge progress
 
-_Last updated: Dec 6, 2026, 05:30_
+_Last updated: Dec 6, 2026, 22:30 (submission)_
 
 ## Status
 
@@ -62,6 +62,16 @@ approximate price, and reference-photo analysis with style mixing. BYOK hybrid f
 - David asked for free AI: Google Gemini (free tier for the Flash text models; image
   generation has no free tier) added as a second key option, auto-detected by the `AIza`
   prefix, via REST with the standard library. Not yet tested with a real key.
+
+## Dec 6 morning: trainer for beginners (David's direction)
+
+- Oval, marquise and emerald cuts with outline-following prongs and bezels; cut and
+  length/width in the editor; the AI knows them.
+- "Fix it for me" (autofix.py), try-on on the hand photo (tryon.py), metal comparison,
+  "why jewellers care / in pro CAD" on every check, Jeweller's school tab.
+- English UI whatever the browser language; new design; iPhone HEIC photos; oval finger
+  model (C = 0.95 pi w; David's photo -> 12-13호, thread 13호).
+- code-reviewer: 9 findings on the Dec 6 changes, all fixed. 173 tests.
 
 ## Open problems
 
