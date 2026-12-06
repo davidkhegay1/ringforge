@@ -23,6 +23,14 @@ import sys
 import tempfile
 from collections import deque
 
+for _stream in (sys.stdout, sys.stderr):
+    # Windows may print through an old code page (cp1252, cp949) that has no ✅ or 호;
+    # print UTF-8 instead of crashing (a character the terminal can't show becomes "?")
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 

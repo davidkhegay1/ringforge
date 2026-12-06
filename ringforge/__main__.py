@@ -8,6 +8,14 @@ import argparse
 import os
 import sys
 
+for _stream in (sys.stdout, sys.stderr):
+    # Windows may print through an old code page (cp1252, cp949) that has no ✅ or 호;
+    # print UTF-8 instead of crashing (a character the terminal can't show becomes "?")
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 from . import merge, recipe, render
 from . import checks, pricing
 from .ring import METAL_COLORS, RingError, build
